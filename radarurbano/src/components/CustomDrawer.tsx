@@ -1,232 +1,146 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { 
-  Home,
-  User,
-  Settings,
-  Info,
-  LogOut,
-  ChevronRight,
-  Moon,
-  Sun
-} from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Updates from 'expo-updates';
+import { ChevronRight, Info, LogOut, Map, Moon, Settings, Star, User, LucideIcon } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Txt } from './ui/Txt';
+import { Avatar } from './ui/primitives';
+import { useTheme } from '../theme/ThemeContext';
+import { estadoColors, premiumColor, radius } from '../theme/tokens';
 
+function Item({
+  icon: Icon, label, active, onPress, right, color,
+}: { icon: LucideIcon; label: string; active?: boolean; onPress?: () => void; right?: React.ReactNode; color?: string }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active }}
+      style={({ pressed }) => [
+        styles.item,
+        { backgroundColor: active ? c.raised : 'transparent', opacity: pressed ? 0.7 : 1 },
+      ]}
+    >
+      <Icon size={21} color={color ?? (active ? c.text : c.muted)} strokeWidth={2.2} />
+      <Txt v={active ? 'bodyStrong' : 'body'} color={color ?? c.text} style={{ flex: 1 }}>{label}</Txt>
+      {right}
+    </Pressable>
+  );
+}
 
 export default function CustomDrawer(props: any) {
-  const [userData, setUserData] = useState({ nombre: 'Usuario', email: '' });
+  const { c, dark, setDark } = useTheme();
+  const insets = useSafeAreaInsets();
+  const [userData, setUserData] = useState({ nombre: 'Usuario', email: '', premium: false });
+  const rutaActiva = props.state?.routes?.[props.state.index]?.name;
 
   useEffect(() => {
-    const getUserData = async () => {
-      try {
-        const usuarioStr = await AsyncStorage.getItem('usuario');
-        if (usuarioStr) {
-          const usuario = JSON.parse(usuarioStr);
-          setUserData({
-            nombre: usuario.nombre || 'Usuario',
-            email: usuario.email || '',
-          });
-        }
-      } catch (error) {
-        console.error('Error cargando datos del usuario:', error);
-      }
-    };
-    getUserData();
+    AsyncStorage.getItem('usuario')
+      .then(usuarioStr => {
+        if (!usuarioStr) return;
+        const usuario = JSON.parse(usuarioStr);
+        setUserData({ nombre: usuario.nombre || 'Usuario', email: usuario.email || '', premium: !!usuario.premium });
+      })
+      .catch(error => console.error('Error cargando datos del usuario:', error));
   }, []);
 
-const handleLogout = async () => {
-  try {
-    await AsyncStorage.removeItem('token');
-    await AsyncStorage.removeItem('usuario');
-    
-    // Usar reset exactamente como en ProfileScreen
-    props.navigation.reset({
-      index: 0,
-      routes: [{ name: 'Login' }],
-    });
-  } catch (error) {
-    console.error('Error al cerrar sesión:', error);
-  }
-};
+  const ir = (ruta: string) => {
+    props.navigation.closeDrawer();
+    props.navigation.navigate(ruta);
+  };
+
+  // Al borrar el token, App detecta la sesión cerrada y muestra el inicio de sesión.
+  const cerrarSesion = () => {
+    Alert.alert('Cerrar sesión', '¿Quieres salir de tu cuenta en este teléfono?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Cerrar sesión',
+        style: 'destructive',
+        onPress: async () => {
+          await AsyncStorage.removeItem('token');
+          await AsyncStorage.removeItem('usuario');
+        },
+      },
+    ]);
+  };
+
+  const version = `Radar Urbano ${Updates.runtimeVersion ?? '1.5.0'}`;
 
   return (
-    <View style={styles.drawerContainer}>
-      {/* Header del drawer con perfil */}
-      <TouchableOpacity 
-        style={styles.profileHeader}
-        onPress={() => {
-          props.navigation.closeDrawer();
-          props.navigation.navigate('Profile');
-        }}
+    <View style={[styles.container, { backgroundColor: c.surface, paddingTop: insets.top + 12, paddingBottom: insets.bottom + 12 }]}>
+      <Pressable
+        onPress={() => ir('Profile')}
+        accessibilityRole="button"
+        accessibilityLabel="Ver mi perfil"
+        style={({ pressed }) => [styles.profile, { opacity: pressed ? 0.7 : 1 }]}
       >
-        <View style={styles.avatarContainer}>
-          <Text style={styles.avatarText}>
-            {userData.nombre.charAt(0).toUpperCase()}
-          </Text>
+        <Avatar nombre={userData.nombre} size={52} />
+        <View style={{ flex: 1 }}>
+          <Txt v="title3" numberOfLines={1}>{userData.nombre}</Txt>
+          {userData.premium ? (
+            <View style={styles.premiumRow}>
+              <Star size={13} color={premiumColor} fill={premiumColor} />
+              <Txt v="caption" color={premiumColor}>Premium</Txt>
+            </View>
+          ) : (
+            <Txt v="small" color={c.muted} numberOfLines={1}>{userData.email || 'Cuenta gratuita'}</Txt>
+          )}
         </View>
-        <View style={styles.profileInfo}>
-          <Text style={styles.profileName}>{userData.nombre}</Text>
-          <Text style={styles.profileRole}>Usuario</Text>
-        </View>
-        <ChevronRight size={20} color="#8E8E93" />
-      </TouchableOpacity>
+        <ChevronRight size={18} color={c.faint} />
+      </Pressable>
 
-      {/* Separador después del perfil */}
-      <View style={styles.separator} />
+      <View style={[styles.divider, { backgroundColor: c.line }]} />
 
-      {/* Items del menú */}
-      <View style={styles.menuItems}>
-        <TouchableOpacity 
-          style={styles.menuItem}
-          onPress={() => {
-            props.navigation.closeDrawer();
-            props.navigation.navigate('MapScreen');
-          }}
-        >
-          <Home size={24} color="#FFF" />
-          <Text style={styles.menuItemText}>Inicio</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity 
-          style={styles.menuItem}
-          onPress={() => {
-            props.navigation.closeDrawer();
-            props.navigation.navigate('Profile');
-          }}
-        >
-          <User size={24} color="#FFF" />
-          <Text style={styles.menuItemText}>Mi Perfil</Text>
-        </TouchableOpacity>
-
-        {/* Switch de modo oscuro/claro */}
-        <View style={styles.menuItem}>
-          {props.mapaOscuro ? 
-            <Moon size={24} color="#FFF" /> : 
-            <Sun size={24} color="#FFF" />
+      <View style={styles.items}>
+        <Item icon={Map} label="Mapa" active={rutaActiva === 'MapScreen'} onPress={() => ir('MapScreen')} />
+        <Item icon={User} label="Mi perfil" active={rutaActiva === 'Profile'} onPress={() => ir('Profile')} />
+        <Item icon={Settings} label="Configuración" active={rutaActiva === 'Settings'} onPress={() => ir('Settings')} />
+        <Item
+          icon={Moon}
+          label="Modo oscuro"
+          onPress={() => setDark(!dark)}
+          right={
+            <Switch
+              value={dark}
+              onValueChange={setDark}
+              trackColor={{ false: c.line, true: c.text }}
+              thumbColor={dark ? c.bg : '#FFFFFF'}
+              accessibilityLabel="Modo oscuro"
+            />
           }
-          <Text style={styles.menuItemText}>Modo oscuro</Text>
-          <TouchableOpacity 
-            style={[styles.switchTrack, props.mapaOscuro && styles.switchTrackActive]}
-            onPress={() => props.setMapaOscuro(!props.mapaOscuro)}
-          >
-            <View style={[styles.switchThumb, props.mapaOscuro && styles.switchThumbActive]} />
-          </TouchableOpacity>
-        </View>
-
-        <TouchableOpacity 
-          style={styles.menuItem}
-          onPress={() => {
-            props.navigation.closeDrawer();
-            props.navigation.navigate('Settings');
-          }}
-        >
-          <Settings size={24} color="#FFF" />
-          <Text style={styles.menuItemText}>Configuración</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity 
-          style={styles.menuItem}
-          onPress={() => alert('Acerca de - Versión 1.5.0')}
-        >
-          <Info size={24} color="#FFF" />
-          <Text style={styles.menuItemText}>Acerca de</Text>
-        </TouchableOpacity>
-
-        {/* Separador antes de cerrar sesión */}
-        <View style={styles.separator} />
-
-        {/* Cerrar sesión */}
-        <TouchableOpacity 
-          style={styles.menuItem}
-          onPress={handleLogout}
-        >
-          <LogOut size={24} color="#F44336" />
-          <Text style={[styles.menuItemText, styles.logoutText]}>Cerrar sesión</Text>
-        </TouchableOpacity>
+        />
+        <Item
+          icon={Info}
+          label="Acerca de"
+          onPress={() =>
+            Alert.alert('Radar Urbano', `Alertas de tu barrio reportadas y confirmadas por vecinos.\n\nVersión ${Updates.runtimeVersion ?? '1.5.0'}`)
+          }
+        />
       </View>
+
+      <View style={{ flex: 1 }} />
+
+      <Item icon={LogOut} label="Cerrar sesión" onPress={cerrarSesion} color={estadoColors.falso} />
+      <Txt v="caption" color={c.faint} style={styles.version}>{version}</Txt>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  drawerContainer: {
-    flex: 1,
-    backgroundColor: '#1C1C1E',
-  },
-  profileHeader: {
+  container: { flex: 1, paddingHorizontal: 12 },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 8, paddingVertical: 8 },
+  premiumRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: 14, marginHorizontal: 8 },
+  items: { gap: 2 },
+  item: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 20,
-    backgroundColor: '#2C2C2E',
+    gap: 14,
+    minHeight: 50,
+    paddingHorizontal: 12,
+    borderRadius: radius.control,
   },
-  avatarContainer: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: '#DC2626',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  avatarText: {
-    color: '#FFF',
-    fontSize: 20,
-    fontWeight: 'bold',
-  },
-  profileInfo: {
-    flex: 1,
-  },
-  profileName: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  profileRole: {
-    color: '#8E8E93',
-    fontSize: 13,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: '#2C2C2E',
-    marginVertical: 10,
-  },
-  menuItems: {
-    flex: 1,
-    paddingTop: 10,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-  },
-  menuItemText: {
-    color: '#FFF',
-    fontSize: 16,
-    marginLeft: 12,
-    flex: 1,
-  },
-  logoutText: {
-    color: '#F44336',
-  },
-  switchTrack: {
-    width: 50,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#2C2C2E',
-    padding: 2,
-  },
-  switchTrackActive: {
-    backgroundColor: '#DC2626',
-  },
-  switchThumb: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#FFF',
-  },
-  switchThumbActive: {
-    transform: [{ translateX: 22 }],
-  },
+  version: { paddingHorizontal: 12, marginTop: 8 },
 });

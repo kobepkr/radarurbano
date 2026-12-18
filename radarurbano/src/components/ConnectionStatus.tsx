@@ -1,98 +1,64 @@
 // src/components/ConnectionStatus.tsx
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WifiOff } from 'lucide-react-native';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { Txt } from './ui/Txt';
+import { useTheme } from '../theme/ThemeContext';
+import { categorias, radius } from '../theme/tokens';
 
 interface ConnectionStatusProps {
   pendingCount: number;
+  top?: number; // distancia desde el borde superior seguro (debajo de la barra flotante)
 }
 
-export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ pendingCount }) => {
+export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ pendingCount, top = 64 }) => {
   const { isOnline } = useNetworkStatus();
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
 
-  if (!isOnline) {
-    return (
-      <View style={styles.containerOffline}>
-        <WifiOff size={16} color="#FFA500" />
-        <Text style={styles.textOffline}>
-          Modo offline - Los reportes se guardarán localmente
-        </Text>
-        {pendingCount > 0 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{pendingCount}</Text>
-          </View>
-        )}
-      </View>
-    );
-  }
+  if (isOnline && pendingCount === 0) return null;
 
-  if (pendingCount > 0) {
-    return (
-      <View style={styles.containerSyncing}>
-        <ActivityIndicator size="small" color="#4CAF50" />
-        <Text style={styles.textSyncing}>
-          Sincronizando ({pendingCount} pendientes)
-        </Text>
-      </View>
-    );
-  }
+  const offline = !isOnline;
+  const texto = offline
+    ? pendingCount > 0
+      ? `Sin conexión. ${pendingCount} ${pendingCount === 1 ? 'reporte se enviará' : 'reportes se enviarán'} al volver la señal.`
+      : 'Sin conexión. Tus reportes se guardan y se envían al volver la señal.'
+    : `Enviando ${pendingCount} ${pendingCount === 1 ? 'reporte pendiente' : 'reportes pendientes'}…`;
 
-  return null;
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      style={[styles.banner, { top: insets.top + top, backgroundColor: c.surface, borderColor: c.line }]}
+    >
+      {offline ? (
+        <WifiOff size={18} color={categorias.transito.color} strokeWidth={2.4} />
+      ) : (
+        <ActivityIndicator size="small" color={c.text} />
+      )}
+      <Txt v="small" style={{ flex: 1 }}>{texto}</Txt>
+    </View>
+  );
 };
 
 const styles = StyleSheet.create({
-  containerOffline: {
+  banner: {
     position: 'absolute',
-    top: 100,
-    left: 16,
-    right: 16,
-    backgroundColor: '#FFA50020',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    left: 12,
+    right: 12,
+    zIndex: 20,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    zIndex: 1000,
-    borderWidth: 1,
-    borderColor: '#FFA500',
-  },
-  textOffline: {
-    color: '#FFA500',
-    fontSize: 12,
-    flex: 1,
-  },
-  badge: {
-    backgroundColor: '#FFA500',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  badgeText: {
-    color: '#000',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  containerSyncing: {
-    position: 'absolute',
-    top: 100,
-    left: 16,
-    right: 16,
-    backgroundColor: '#4CAF5020',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    zIndex: 1000,
-    borderWidth: 1,
-    borderColor: '#4CAF50',
-  },
-  textSyncing: {
-    color: '#4CAF50',
-    fontSize: 12,
-    flex: 1,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.control,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
 });

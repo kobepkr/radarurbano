@@ -1,29 +1,32 @@
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ScrollView,
-  Alert,
-  Switch,
-  Modal,
-} from 'react-native';
+import { View, StyleSheet, ScrollView, Alert, Switch } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Updates from 'expo-updates';
 import axios from 'axios';
-import {
-  Bell,
-  Map,
-  Globe,
-  FileText,
-  Shield,
-  Trash2,
-  ChevronRight,
-  ArrowLeft,
-} from 'lucide-react-native';
+import { Bell, Camera, Eye, FileText, MapPin, PawPrint, Radar, Shield, Star, Trash2, LucideIcon } from 'lucide-react-native';
+import { Txt } from '../components/ui/Txt';
+import { Button, Chip, Group, Row, TopBar } from '../components/ui/primitives';
+import { Sheet } from '../components/ui/Sheet';
+import { useTheme } from '../theme/ThemeContext';
+import { premiumColor } from '../theme/tokens';
 
 const API_URL = 'https://radarurbano-1.onrender.com/api';
+
+// Muestra qué código está corriendo: el que vino en el APK o una actualización OTA (id corto + fecha de publicación).
+const dosDigitos = (n: number) => String(n).padStart(2, '0');
+function textoVersion(): string {
+  const base = `Radar Urbano ${Updates.runtimeVersion ?? '1.5.0'}`;
+  if (!Updates.updateId || Updates.isEmbeddedLaunch) {
+    return `${base}\nVersión instalada desde el APK`;
+  }
+  const f = Updates.createdAt;
+  const fecha = f
+    ? `, publicada el ${dosDigitos(f.getDate())}/${dosDigitos(f.getMonth() + 1)} a las ${dosDigitos(f.getHours())}:${dosDigitos(f.getMinutes())}`
+    : '';
+  return `${base}\nActualización ${Updates.updateId.slice(0, 8)}${fecha}`;
+}
 
 const terminosCondiciones = `TÉRMINOS Y CONDICIONES DE USO
 
@@ -93,30 +96,18 @@ Podés eliminar tu cuenta desde Configuración. Esto borrará tu perfil, pero lo
 6. CONTACTO
 Para ejercer tus derechos o consultas: victorlabbe26@gmail.com`;
 
-const beneficiosPremium = `⭐ RADAR URBANO PREMIUM
-
-Por solo $2.990/mes obtenés:
-
-📡 MAYOR ALCANCE
-• Radio de búsqueda de hasta 500 km (normal: 100 km).
-• Monitoreá alertas en todo Chile.
-
-🐾 CATEGORÍAS EXCLUSIVAS
-• Mascotas: perros y gatos perdidos, animales agresivos, refugios.
-• Medio Ambiente: incendios forestales, fugas de gas, tala ilegal.
-• Servicios: internet caído, transporte público, postes dañados.
-
-✨ FUNCIONES AVANZADAS
-• Alertas con fotos 📸
-• Sin límite de vistas de alertas y comentarios.
-• Descripción personalizada en tus alertas.
-• Borde dorado en tus reportes.
-• Insignia ⭐ en tu perfil y en tus publicaciones.
-
-¿Preguntas? Escribinos a victorlabbe26@gmail.com`;
+const beneficiosPremium: { icon: LucideIcon; titulo: string; detalle: string }[] = [
+  { icon: Radar, titulo: 'Radio de hasta 500 km', detalle: 'El plan gratuito llega a 100 km. Con Premium sigues alertas en todo Chile.' },
+  { icon: PawPrint, titulo: 'Categorías extra', detalle: 'Mascotas perdidas, medio ambiente y servicios como internet o transporte.' },
+  { icon: Camera, titulo: 'Fotos y descripción', detalle: 'Agrega una foto y tu propia descripción a cada alerta que publiques.' },
+  { icon: Eye, titulo: 'Sin límite de vistas', detalle: 'Abre alertas y comentarios todas las veces que quieras.' },
+  { icon: Star, titulo: 'Insignia Premium', detalle: 'Aparece en tu perfil y en tus publicaciones.' },
+];
 
 export default function SettingsScreen() {
-  const navigation = useNavigation();
+  const navigation = useNavigation<any>();
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
   const [notificaciones, setNotificaciones] = useState(true);
   const [radioBusqueda, setRadioBusqueda] = useState(50);
   const [radioModalOpen, setRadioModalOpen] = useState(false);
@@ -158,318 +149,150 @@ export default function SettingsScreen() {
   };
 
   const elegirRegion = () => {
-    Alert.alert('Región predeterminada', 'Selecciona desde el mapa principal', [
-      { text: 'OK' },
+    Alert.alert('Región predeterminada', 'Elige la región desde el selector del mapa principal.', [
+      { text: 'Entendido' },
     ]);
   };
 
   const eliminarCuenta = () => {
     Alert.alert(
       'Eliminar cuenta',
-      '¿Estás seguro? Esta acción no se puede deshacer.',
+      '¿Seguro? Esta acción no se puede deshacer.',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Eliminar',
           style: 'destructive',
           onPress: () => {
+            // Al borrar la sesión local, App vuelve a mostrar el inicio de sesión.
             AsyncStorage.clear();
-            navigation.reset({ index: 0, routes: [{ name: 'Login' } as any] });
           },
         },
       ],
     );
   };
 
+  const opcionesRadio = esPremium ? [10, 50, 100, 200, 300, 400, 500] : [10, 25, 50, 75, 100];
+
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backButton}>
-          <ArrowLeft size={24} color="#FFF" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Configuración</Text>
-        <View style={{ width: 24 }} />
-      </View>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <TopBar title="Configuración" onBack={() => navigation.goBack()} />
 
-      <Text style={styles.sectionTitle}>Preferencias</Text>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingBottom: insets.bottom + 32 }]}>
+        <Txt v="smallStrong" color={c.muted} style={styles.groupLabel}>Alertas</Txt>
+        <Group>
+          <Row
+            icon={Bell}
+            label="Notificaciones"
+            onPress={() => toggleNotificaciones(!notificaciones)}
+            right={
+              <Switch
+                value={notificaciones}
+                onValueChange={toggleNotificaciones}
+                trackColor={{ false: c.line, true: c.text }}
+                thumbColor={notificaciones ? c.bg : '#FFFFFF'}
+                accessibilityLabel="Notificaciones"
+              />
+            }
+          />
+          <Row icon={Radar} label="Radio de búsqueda" value={`${radioBusqueda} km`} onPress={() => setRadioModalOpen(true)} />
+          <Row icon={MapPin} label="Región predeterminada" value={regionDefault} onPress={elegirRegion} last />
+        </Group>
 
-      <View style={styles.item}>
-        <Bell size={22} color="#DC2626" />
-        <Text style={styles.itemText}>Notificaciones push</Text>
-        <Switch
-          value={notificaciones}
-          onValueChange={toggleNotificaciones}
-          trackColor={{ false: '#2C2C2E', true: '#DC2626' }}
-          thumbColor="#FFF"
-        />
-      </View>
+        <Txt v="smallStrong" color={c.muted} style={styles.groupLabel}>Plan</Txt>
+        <Group>
+          <Row
+            icon={Star}
+            iconColor={premiumColor}
+            label={esPremium ? 'Tu plan Premium' : 'Beneficios de Premium'}
+            value={esPremium ? 'Activo' : undefined}
+            onPress={() => setLegalModal('premium')}
+            last
+          />
+        </Group>
 
-      <TouchableOpacity style={styles.item} onPress={() => setRadioModalOpen(true)}>
-        <Map size={22} color="#DC2626" />
-        <Text style={styles.itemText}>Radio de búsqueda</Text>
-        <Text style={styles.itemValue}>{radioBusqueda} km</Text>
-        <ChevronRight size={18} color="#8E8E93" />
-      </TouchableOpacity>
+        <Txt v="smallStrong" color={c.muted} style={styles.groupLabel}>Legal</Txt>
+        <Group>
+          <Row icon={FileText} label="Términos y condiciones" onPress={() => setLegalModal('terminos')} />
+          <Row icon={Shield} label="Política de privacidad" onPress={() => setLegalModal('privacidad')} last />
+        </Group>
 
-      <TouchableOpacity style={styles.item} onPress={elegirRegion}>
-        <Globe size={22} color="#DC2626" />
-        <Text style={styles.itemText}>Región predeterminada</Text>
-        <Text style={styles.itemValue}>{regionDefault}</Text>
-        <ChevronRight size={18} color="#8E8E93" />
-      </TouchableOpacity>
+        <Txt v="smallStrong" color={c.muted} style={styles.groupLabel}>Cuenta</Txt>
+        <Group>
+          <Row icon={Trash2} label="Eliminar cuenta" onPress={eliminarCuenta} danger last />
+        </Group>
 
-      <Text style={styles.sectionTitle}>Legal</Text>
+        <Txt v="caption" color={c.faint} center style={styles.version}>{textoVersion()}</Txt>
+      </ScrollView>
 
-      <TouchableOpacity style={styles.item} onPress={() => setLegalModal('terminos')}>
-        <FileText size={22} color="#8E8E93" />
-        <Text style={styles.itemText}>Términos y condiciones</Text>
-        <ChevronRight size={18} color="#8E8E93" />
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.item} onPress={() => setLegalModal('privacidad')}>
-        <Shield size={22} color="#8E8E93" />
-        <Text style={styles.itemText}>Política de privacidad</Text>
-        <ChevronRight size={18} color="#8E8E93" />
-      </TouchableOpacity>
-
-      <Text style={styles.sectionTitle}>⭐ Premium</Text>
-
-      <TouchableOpacity style={styles.item} onPress={() => setLegalModal('premium')}>
-        <Text style={{ fontSize: 20, marginRight: 12 }}>⭐</Text>
-        <Text style={styles.itemText}>Beneficios Premium</Text>
-        <ChevronRight size={18} color="#8E8E93" />
-      </TouchableOpacity>
-
-      <Text style={styles.sectionTitle}>Cuenta</Text>
-
-      <TouchableOpacity style={[styles.item, styles.dangerItem]} onPress={eliminarCuenta}>
-        <Trash2 size={22} color="#F44336" />
-        <Text style={[styles.itemText, styles.dangerText]}>Eliminar cuenta</Text>
-      </TouchableOpacity>
-
-      <Text style={styles.version}>Radar Urbano v1.5.0</Text>
-
-      {/* Modal slider de radio */}
-      <Modal visible={radioModalOpen} transparent={true} animationType="slide" onRequestClose={() => setRadioModalOpen(false)}>
-        <View style={styles.sliderOverlay}>
-          <View style={styles.sliderContent}>
-            <Text style={styles.sliderTitle}>Radio de búsqueda</Text>
-            <Text style={styles.sliderValue}>{radioBusqueda} km</Text>
-            <Text style={styles.sliderLimit}>{esPremium ? '⭐ Premium: hasta 500 km' : 'Máximo 100 km. Hacerte Premium para 500 km'}</Text>
-
-            <View style={styles.sliderTrack}>
-              {(() => {
-                const values = esPremium 
-                  ? [10, 50, 100, 200, 300, 400, 500]
-                  : [10, 25, 50, 75, 100];
-                const maxR = esPremium ? 500 : 100;
-                const fillPct = ((radioBusqueda - 10) / (maxR - 10)) * 100;
-                return (
-                  <>
-                    <View style={[styles.sliderFill, { width: `${fillPct}%` }]} />
-                    {values.map(r => (
-                      <TouchableOpacity
-                        key={r}
-                        style={[styles.sliderMarker, { left: `${((r - 10) / (maxR - 10)) * 100}%` }]}
-                        onPress={() => elegirRadio(r)}
-                      >
-                        <View style={[styles.sliderDot, radioBusqueda >= r && styles.sliderDotActive]} />
-                        <Text style={styles.sliderLabel}>{r}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </>
-                );
-              })()}
-            </View>
-
-            <Text style={styles.sliderHint}>Deslizá para seleccionar distancia</Text>
-
-            <TouchableOpacity style={styles.sliderButton} onPress={() => setRadioModalOpen(false)}>
-              <Text style={styles.sliderButtonText}>Listo</Text>
-            </TouchableOpacity>
-          </View>
+      {/* Radio de búsqueda */}
+      <Sheet
+        visible={radioModalOpen}
+        onClose={() => setRadioModalOpen(false)}
+        title="Radio de búsqueda"
+        subtitle={esPremium ? 'Con Premium puedes ver alertas hasta 500 km.' : 'Hasta 100 km. Con Premium, hasta 500 km.'}
+        footer={<Button label="Listo" onPress={() => setRadioModalOpen(false)} full />}
+      >
+        <Txt v="display" style={{ marginVertical: 8 }}>{radioBusqueda} km</Txt>
+        <View style={styles.opciones}>
+          {opcionesRadio.map(r => (
+            <Chip key={r} label={`${r} km`} selected={radioBusqueda === r} onPress={() => elegirRadio(r)} />
+          ))}
         </View>
-      </Modal>
+      </Sheet>
 
-      {/* Modal Legal */}
-      <Modal visible={legalModal !== null} transparent={true} animationType="slide" onRequestClose={() => setLegalModal(null)}>
-        <View style={styles.sliderOverlay}>
-          <View style={[styles.sliderContent, { maxHeight: '80%' }]}>
-            <Text style={styles.sliderTitle}>
-              {legalModal === 'terminos' ? 'Términos y condiciones' : 
-               legalModal === 'privacidad' ? 'Política de privacidad' : 'Beneficios Premium'}
-            </Text>
-            <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={true}>
-              <Text style={styles.legalText}>
-                {legalModal === 'terminos' ? terminosCondiciones : 
-                 legalModal === 'privacidad' ? politicaPrivacidad : beneficiosPremium}
-              </Text>
-            </ScrollView>
-            <TouchableOpacity style={styles.sliderButton} onPress={() => setLegalModal(null)}>
-              <Text style={styles.sliderButtonText}>Cerrar</Text>
-            </TouchableOpacity>
+      {/* Legal y Premium */}
+      <Sheet
+        visible={legalModal !== null}
+        onClose={() => setLegalModal(null)}
+        title={legalModal === 'terminos' ? 'Términos y condiciones' : legalModal === 'privacidad' ? 'Política de privacidad' : 'Radar Urbano Premium'}
+        subtitle={legalModal === 'premium' ? '$2.990 al mes' : undefined}
+        footer={
+          legalModal === 'premium' && !esPremium ? (
+            <Button
+              label="Hazte Premium"
+              icon={Star}
+              onPress={() => {
+                setLegalModal(null);
+                navigation.navigate('Profile');
+              }}
+              full
+            />
+          ) : (
+            <Button label="Cerrar" variant="secondary" onPress={() => setLegalModal(null)} full />
+          )
+        }
+      >
+        {legalModal === 'premium' ? (
+          <View style={{ gap: 18, paddingBottom: 8 }}>
+            {beneficiosPremium.map(b => (
+              <View key={b.titulo} style={styles.beneficio}>
+                <View style={[styles.beneficioIcono, { backgroundColor: c.raised }]}>
+                  <b.icon size={20} color={c.text} strokeWidth={2.2} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Txt v="bodyStrong">{b.titulo}</Txt>
+                  <Txt v="small" color={c.muted}>{b.detalle}</Txt>
+                </View>
+              </View>
+            ))}
+            <Txt v="small" color={c.faint}>¿Preguntas? Escribe a victorlabbe26@gmail.com</Txt>
           </View>
-        </View>
-      </Modal>
-
-      <View style={{ height: 40 }} />
-    </ScrollView>
+        ) : (
+          <Txt v="small" color={c.muted} style={{ lineHeight: 22 }}>
+            {legalModal === 'terminos' ? terminosCondiciones : politicaPrivacidad}
+          </Txt>
+        )}
+      </Sheet>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    backgroundColor: '#1C1C1E',
-  },
-  backButton: {
-    padding: 4,
-  },
-  headerTitle: {
-    color: '#FFF',
-    fontSize: 18,
-    fontWeight: 'bold',
-  },
-  sectionTitle: {
-    color: '#8E8E93',
-    fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    paddingHorizontal: 20,
-    paddingTop: 24,
-    paddingBottom: 8,
-  },
-  item: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1C1C1E',
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    borderBottomWidth: 1,
-    borderBottomColor: '#2C2C2E',
-    gap: 12,
-  },
-  itemText: {
-    color: '#FFF',
-    fontSize: 16,
-    flex: 1,
-  },
-  itemValue: {
-    color: '#8E8E93',
-    fontSize: 14,
-  },
-  dangerItem: {
-    borderBottomWidth: 0,
-  },
-  dangerText: {
-    color: '#F44336',
-  },
-  version: {
-    color: '#6B6B6B',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 30,
-  },
-  sliderOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  sliderContent: {
-    backgroundColor: '#1C1C1E',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 24,
-    paddingBottom: 40,
-  },
-  sliderTitle: {
-    color: '#FFF',
-    fontSize: 18,
-    fontWeight: 'bold',
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  sliderValue: {
-    color: '#DC2626',
-    fontSize: 36,
-    fontWeight: 'bold',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  sliderTrack: {
-    height: 60,
-    marginHorizontal: 20,
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  sliderFill: {
-    position: 'absolute',
-    height: 4,
-    backgroundColor: '#DC2626',
-    borderRadius: 2,
-    left: 0,
-    top: 34,
-  },
-  sliderMarker: {
-    position: 'absolute',
-    alignItems: 'center',
-    top: 0,
-    marginLeft: -12,
-  },
-  sliderDot: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: '#3A3A3C',
-    borderWidth: 2,
-    borderColor: '#6B6B6B',
-    marginBottom: 4,
-  },
-  sliderDotActive: {
-    backgroundColor: '#DC2626',
-    borderColor: '#DC2626',
-  },
-  sliderLabel: {
-    color: '#8E8E93',
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  sliderHint: {
-    color: '#6B6B6B',
-    fontSize: 12,
-    textAlign: 'center',
-    marginTop: 16,
-  },
-  sliderLimit: {
-    color: '#FFD700',
-    fontSize: 12,
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  sliderButton: {
-    backgroundColor: '#DC2626',
-    padding: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  sliderButtonText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  legalText: {
-    color: '#CCCCCC',
-    fontSize: 14,
-    lineHeight: 22,
-    paddingHorizontal: 4,
-  },
+  scroll: { paddingHorizontal: 16, paddingTop: 8 },
+  groupLabel: { marginTop: 24, marginBottom: 8, marginLeft: 4 },
+  version: { marginTop: 32 },
+  opciones: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12, marginBottom: 8 },
+  beneficio: { flexDirection: 'row', gap: 14, alignItems: 'flex-start' },
+  beneficioIcono: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

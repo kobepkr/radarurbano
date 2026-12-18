@@ -1,16 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  View, 
-  Text, 
-  TextInput, 
-  TouchableOpacity, 
-  StyleSheet, 
-  ScrollView,
-  ActivityIndicator 
-} from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import axios from 'axios';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Send } from 'lucide-react-native';
+import { SendHorizontal } from 'lucide-react-native';
+import { Txt } from './ui/Txt';
+import { Avatar } from './ui/primitives';
+import { useTheme } from '../theme/ThemeContext';
+import { estadoColors, fonts, radius } from '../theme/tokens';
 
 const API_URL = 'https://radarurbano-1.onrender.com/api';
 
@@ -29,23 +24,24 @@ interface CommentSectionProps {
   onComentarioAgregado?: () => void;
 }
 
-export const CommentSection: React.FC<CommentSectionProps> = ({ 
-  reporteId, 
-  esPremium, 
+export const CommentSection: React.FC<CommentSectionProps> = ({
+  reporteId,
   token,
-  onComentarioAgregado 
+  onComentarioAgregado,
 }) => {
+  const { c } = useTheme();
   const [comentarios, setComentarios] = useState<Comentario[]>([]);
   const [nuevoComentario, setNuevoComentario] = useState('');
   const [loading, setLoading] = useState(true);
   const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState('');
 
   const cargarComentarios = async () => {
     try {
       const response = await axios.get(`${API_URL}/reportes/${reporteId}/comentarios`);
       setComentarios(response.data.comentarios || []);
-    } catch (error) {
-      console.error('Error cargando comentarios:', error);
+    } catch (e) {
+      console.error('Error cargando comentarios:', e);
     } finally {
       setLoading(false);
     }
@@ -53,23 +49,23 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
 
   const enviarComentario = async () => {
     if (!nuevoComentario.trim()) return;
-    
+
     setEnviando(true);
+    setError('');
     try {
       const response = await axios.post(
         `${API_URL}/reportes/${reporteId}/comentarios`,
         { texto: nuevoComentario.trim() },
-        { headers: { 'Authorization': `Bearer ${token}` } }
+        { headers: { Authorization: `Bearer ${token}` } }
       );
-      
+
       if (response.data.success) {
         setNuevoComentario('');
         await cargarComentarios();
         if (onComentarioAgregado) onComentarioAgregado();
       }
-    } catch (error: any) {
-      const msg = error.response?.data?.error || error.message || 'Error al enviar comentario';
-      alert(msg);
+    } catch (e: any) {
+      setError(e.response?.data?.error || 'No se pudo publicar el comentario. Revisa tu conexión e inténtalo de nuevo.');
     } finally {
       setEnviando(false);
     }
@@ -81,149 +77,96 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
 
   const formatFecha = (fecha: string) => {
     const date = new Date(fecha);
-    return date.toLocaleDateString('es-CL', { 
-      day: '2-digit', 
-      month: '2-digit', 
-      hour: '2-digit', 
-      minute: '2-digit' 
+    return date.toLocaleDateString('es-CL', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
     });
   };
 
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="small" color="#DC2626" />
-        <Text style={styles.loadingText}>Cargando comentarios...</Text>
-      </View>
-    );
-  }
+  const puedeEnviar = !!nuevoComentario.trim() && !enviando;
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>
-        💬 Comentarios ({comentarios.length})
-      </Text>
-      
-      <ScrollView style={styles.comentariosList} showsVerticalScrollIndicator={false}>
-        {comentarios.length === 0 ? (
-          <Text style={styles.emptyText}>No hay comentarios aún. ¡Sé el primero en comentar!</Text>
-        ) : (
-          comentarios.map((comentario, index) => (
-            <View key={comentario._id || index} style={styles.comentarioCard}>
-              <View style={styles.comentarioHeader}>
-                <Text style={styles.comentarioNombre}>{comentario.nombre}</Text>
-                <Text style={styles.comentarioFecha}>{formatFecha(comentario.createdAt)}</Text>
+    <View>
+      {loading ? (
+        <View style={styles.cargando}>
+          <ActivityIndicator color={c.muted} />
+        </View>
+      ) : comentarios.length === 0 ? (
+        <Txt v="small" color={c.muted} style={styles.vacio}>
+          Nadie ha comentado todavía. Si sabes algo más de lo que está pasando, cuéntalo aquí.
+        </Txt>
+      ) : (
+        comentarios.map((comentario, index) => (
+          <View
+            key={comentario._id || index}
+            style={[styles.comentario, index < comentarios.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.line }]}
+          >
+            <Avatar nombre={comentario.nombre} size={32} />
+            <View style={{ flex: 1 }}>
+              <View style={styles.cabecera}>
+                <Txt v="smallStrong" numberOfLines={1} style={{ flexShrink: 1 }}>{comentario.nombre}</Txt>
+                <Txt v="caption" color={c.faint}>{formatFecha(comentario.createdAt)}</Txt>
               </View>
-              <Text style={styles.comentarioTexto}>{comentario.texto}</Text>
+              <Txt v="body" style={{ marginTop: 2 }}>{comentario.texto}</Txt>
             </View>
-          ))
-        )}
-      </ScrollView>
-      
-      <View style={styles.inputContainer}>
+          </View>
+        ))
+      )}
+
+      <View style={[styles.entrada, { backgroundColor: c.raised }]}>
         <TextInput
-          style={styles.input}
-          placeholder="Escribe un comentario..."
-          placeholderTextColor="#8E8E93"
+          style={[styles.input, { color: c.text }]}
+          placeholder="Escribe un comentario"
+          placeholderTextColor={c.faint}
+          selectionColor={c.text}
           value={nuevoComentario}
           onChangeText={setNuevoComentario}
           multiline
           maxLength={300}
+          accessibilityLabel="Comentario"
         />
-        <TouchableOpacity 
-          style={[styles.sendButton, !nuevoComentario.trim() && styles.sendButtonDisabled]}
+        <Pressable
           onPress={enviarComentario}
-          disabled={!nuevoComentario.trim() || enviando}
+          disabled={!puedeEnviar}
+          accessibilityRole="button"
+          accessibilityLabel="Publicar comentario"
+          style={({ pressed }) => [
+            styles.enviar,
+            { backgroundColor: c.primary, opacity: !puedeEnviar ? 0.35 : pressed ? 0.8 : 1 },
+          ]}
         >
-          {enviando ? (
-            <ActivityIndicator size="small" color="#FFF" />
-          ) : (
-            <Send size={20} color="#FFF" />
-          )}
-        </TouchableOpacity>
+          {enviando ? <ActivityIndicator size="small" color={c.onPrimary} /> : <SendHorizontal size={18} color={c.onPrimary} strokeWidth={2.4} />}
+        </Pressable>
       </View>
+      {error ? <Txt v="small" color={estadoColors.falso} style={{ marginTop: 8 }}>{error}</Txt> : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: 16,
-  },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 12,
-  },
-  loadingContainer: {
-    alignItems: 'center',
-    padding: 20,
-  },
-  loadingText: {
-    color: '#8E8E93',
-    fontSize: 12,
-    marginTop: 8,
-  },
-  comentariosList: {
-    maxHeight: 350,
-  },
-  emptyText: {
-    color: '#8E8E93',
-    fontSize: 12,
-    textAlign: 'center',
-    padding: 20,
-  },
-  comentarioCard: {
-    backgroundColor: '#2C2C2E',
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 8,
-  },
-  comentarioHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 4,
-  },
-  comentarioNombre: {
-    color: '#DC2626',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  comentarioFecha: {
-    color: '#8E8E93',
-    fontSize: 10,
-  },
-  comentarioTexto: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  inputContainer: {
+  cargando: { paddingVertical: 24, alignItems: 'center' },
+  vacio: { paddingVertical: 16 },
+  comentario: { flexDirection: 'row', gap: 12, paddingVertical: 12 },
+  cabecera: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  entrada: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
     marginTop: 12,
+    borderRadius: radius.control + 8,
+    paddingLeft: 16,
+    paddingRight: 6,
+    paddingVertical: 6,
   },
   input: {
     flex: 1,
-    backgroundColor: '#2C2C2E',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    color: '#FFFFFF',
-    fontSize: 14,
-    maxHeight: 80,
+    fontFamily: fonts.regular,
+    fontSize: 16,
+    lineHeight: 22,
+    maxHeight: 110,
+    paddingVertical: 8,
   },
-  sendButton: {
-    backgroundColor: '#DC2626',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sendButtonDisabled: {
-    backgroundColor: '#6B6B6B',
-  },
+  enviar: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
 });

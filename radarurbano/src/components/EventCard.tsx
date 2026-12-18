@@ -1,7 +1,14 @@
-import React, { useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Alert, Image } from 'react-native';
+import React from 'react';
+import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Check, LocateFixed, MessageCircle, MoreVertical } from 'lucide-react-native';
+import { Txt } from './ui/Txt';
+import { EstadoBadge, IconButton } from './ui/primitives';
+import { CategoryPlate } from './ui/CategoryPlate';
+import { useTheme } from '../theme/ThemeContext';
+import { estadoColors, radius } from '../theme/tokens';
 
 interface EventCardProps {
+  tipo?: string;
   title: string;
   address: string;
   distance: string;
@@ -34,29 +41,19 @@ interface EventCardProps {
   vistas?: number;
 }
 
-const categoriaLabels: { [key: string]: string } = {
-  transito: '🚦 Tránsito',
-  seguridad: '🔒 Seguridad',
-  emergencias: '🚨 Emergencias',
-  comunidad: '🏘️ Comunidad',
-};
-
-export default function EventCard({ 
-  title, 
-  address, 
-  distance, 
-  time, 
-  categoria,
+// Fila de alerta en el listado: se escanea de un vistazo y deja una sola acción rápida (confirmar).
+// Reportar falso y las reacciones viven en el detalle, donde hay espacio para explicarlas.
+export default function EventCard({
+  tipo,
+  title,
+  address,
+  distance,
+  time,
   description,
   confirmaciones,
-  reportesFalsos = 0,
   estado,
   onPress,
   onConfirm,
-  onFalseReport,
-  reacciones,
-  onReaccion,
-  esPremium = false,
   comentariosCount = 0,
   onOpenComments,
   onLocate,
@@ -67,300 +64,121 @@ export default function EventCard({
   onDelete,
   onOcultar,
   onEdit,
-  vistas
 }: EventCardProps) {
-  
-  const getEstadoColor = () => {
-    switch(estado) {
-      case 'confirmado': return '#4CAF50';
-      case 'falso': return '#F44336';
-      default: return '#FFA500';
-    }
-  };
+  const { c } = useTheme();
+  // Quien llama pasa la descripción vacía cuando es la generada automáticamente.
+  const descripcionPropia = !!description && !/^Reporte de /i.test(description);
 
-  const getEstadoText = () => {
-    switch(estado) {
-      case 'confirmado': return 'Confirmado';
-      case 'falso': return 'Falso';
-      default: return 'Pendiente';
+  const abrirMenu = () => {
+    const opciones: { text: string; style?: 'destructive' | 'cancel'; onPress?: () => void }[] = [];
+    if (esPropio) {
+      opciones.push({ text: 'Editar', onPress: onEdit });
+      opciones.push({ text: 'Eliminar', style: 'destructive', onPress: onDelete });
+    } else {
+      opciones.push({ text: 'Ocultar de mi lista', onPress: onOcultar });
     }
-  };
-
-  const getEstadoIcon = () => {
-    switch(estado) {
-      case 'confirmado': return '✅';
-      case 'falso': return '❌';
-      default: return '⏳';
-    }
+    opciones.push({ text: 'Cancelar', style: 'cancel' });
+    Alert.alert('Opciones del reporte', undefined, opciones as any);
   };
 
   return (
-    <TouchableOpacity style={[styles.card, esPremium && styles.cardPremium]} onPress={onPress}>
-      {/* Tipo + Estado + Locate */}
-      <View style={styles.headerRow}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 6 }}>
-          <Text style={styles.title}>{title}</Text>
-          {vistas !== undefined && vistas > 0 && (
-            <View style={styles.vistasBadge}>
-              <Text style={styles.vistasText}>👁 {vistas}</Text>
-            </View>
-          )}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${time}, a ${distance}`}
+      style={({ pressed }) => [
+        styles.row,
+        { borderBottomColor: c.line, opacity: estado === 'falso' ? 0.6 : 1, backgroundColor: pressed ? c.raised : 'transparent' },
+      ]}
+    >
+      <CategoryPlate tipo={tipo} size={40} />
+
+      <View style={styles.body}>
+        <View style={styles.header}>
+          <Txt v="title3" numberOfLines={1} style={{ flex: 1 }}>{title}</Txt>
+          <EstadoBadge estado={estado} />
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {onLocate && (
-            <TouchableOpacity onPress={onLocate} style={styles.locateButton}>
-              <Text style={styles.locateIcon}>📍</Text>
-            </TouchableOpacity>
-          )}
-          <View style={[styles.estadoBadge, { backgroundColor: getEstadoColor() + '25' }]}>
-            <Text style={styles.estadoIcon}>{getEstadoIcon()}</Text>
-            <Text style={[styles.estadoText, { color: getEstadoColor() }]}>
-              {getEstadoText()}
-            </Text>
-          </View>
-          <TouchableOpacity onPress={() => {
-            const opciones: { text: string; style?: 'destructive' | 'cancel'; onPress?: () => void }[] = [];
-            if (esPropio) {
-              opciones.push({ text: '✏️ Editar', onPress: onEdit });
-              opciones.push({ text: '🗑️ Eliminar', style: 'destructive', onPress: onDelete });
-            } else {
-              opciones.push({ text: '🙈 Ocultar', onPress: onOcultar });
-            }
-            opciones.push({ text: 'Cancelar', style: 'cancel' });
-            Alert.alert('Opciones', '', opciones as any);
-          }} style={styles.menuButton}>
-            <Text style={styles.menuDots}>⋮</Text>
-          </TouchableOpacity>
+
+        <Txt v="small" color={c.muted} numberOfLines={1}>{address}</Txt>
+
+        <View style={styles.meta}>
+          <Txt v="caption" color={c.faint}>{time}</Txt>
+          <Txt v="caption" color={c.faint}>a {distance}</Txt>
+          {creadoPorNombre ? (
+            <Txt v="caption" color={c.faint} numberOfLines={1} style={{ flexShrink: 1 }}>por {creadoPorNombre}</Txt>
+          ) : null}
+        </View>
+
+        {descripcionPropia ? (
+          <Txt v="small" numberOfLines={2} style={styles.descripcion}>{description}</Txt>
+        ) : null}
+
+        {imagenUrl ? <Image source={{ uri: imagenUrl }} style={styles.imagen} resizeMode="cover" /> : null}
+
+        <View style={styles.acciones}>
+          <Pressable
+            onPress={onConfirm}
+            accessibilityRole="button"
+            accessibilityLabel={yaConfirmado ? 'Ya confirmaste esta alerta' : 'Confirmar que sigue ocurriendo'}
+            style={({ pressed }) => [
+              styles.confirmar,
+              {
+                backgroundColor: yaConfirmado ? estadoColors.confirmado + '22' : c.raised,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <Check size={16} color={yaConfirmado ? estadoColors.confirmado : c.text} strokeWidth={2.8} />
+            <Txt v="smallStrong" color={yaConfirmado ? estadoColors.confirmado : c.text}>
+              {yaConfirmado ? 'Confirmado' : 'Confirmar'}
+            </Txt>
+            <Txt v="smallStrong" color={c.muted}>{confirmaciones}</Txt>
+          </Pressable>
+
+          <View style={{ flex: 1 }} />
+
+          <Pressable
+            onPress={() => onOpenComments && onOpenComments()}
+            accessibilityRole="button"
+            accessibilityLabel={`Comentarios: ${comentariosCount}`}
+            hitSlop={6}
+            style={({ pressed }) => [styles.contador, { opacity: pressed ? 0.6 : 1 }]}
+          >
+            <MessageCircle size={18} color={c.muted} />
+            <Txt v="smallStrong" color={c.muted}>{comentariosCount}</Txt>
+          </Pressable>
+          {onLocate ? (
+            <IconButton icon={LocateFixed} label="Ver en el mapa" onPress={onLocate} variant="plain" size={38} color={c.muted} />
+          ) : null}
+          <IconButton icon={MoreVertical} label="Más opciones" onPress={abrirMenu} variant="plain" size={38} color={c.muted} />
         </View>
       </View>
-
-      {/* Categoría */}
-      <View style={styles.categoriaRow}>
-        <Text style={styles.categoriaLabel}>
-          {categoriaLabels[categoria] || '📍 General'}
-        </Text>
-      </View>
-
-      {/* Ubicación + distancia */}
-      <View style={styles.infoRow}>
-        <Text style={styles.address} numberOfLines={1}>{address}</Text>
-        <View style={styles.distanceBadge}>
-          <Text style={styles.distance}>{distance}</Text>
-        </View>
-      </View>
-
-      {/* Tiempo */}
-      <Text style={styles.time}>{time}</Text>
-      {creadoPorNombre ? (
-        <Text style={styles.creadoPor}>📢 Publicado por {creadoPorNombre}{esPremium ? ' ⭐' : ''}</Text>
-      ) : null}
-
-      {/* Descripción */}
-      {description && description !== `Reporte de ${title.toLowerCase()}` && (
-        <Text style={styles.description} numberOfLines={2}>{description}</Text>
-      )}
-
-      {imagenUrl ? (
-        <Image source={{ uri: imagenUrl }} style={styles.imagen} resizeMode="cover" />
-      ) : null}
-
-      <View style={styles.actionsRow}>
-        <TouchableOpacity style={styles.actionButton} onPress={onConfirm}>
-          <Text style={[styles.actionIcon, yaConfirmado && { opacity: 0.4 }]}>✅</Text>
-          <Text style={[styles.actionCount, yaConfirmado && { color: '#4CAF50' }]}>{confirmaciones}</Text>
-          <Text style={[styles.actionLabel, yaConfirmado && { color: '#4CAF50' }]}>{yaConfirmado ? 'Confirmado' : 'Confirmar'}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.actionButton} onPress={onFalseReport}>
-          <Text style={styles.actionIcon}>⚠️</Text>
-          <Text style={styles.actionCount}>{reportesFalsos}</Text>
-          <Text style={styles.actionLabel}>Falso</Text>
-        </TouchableOpacity>
-
-        <ReactionButton emoji="👍" count={reacciones?.like || 0} onPress={() => onReaccion && onReaccion('like')} />
-        <ReactionButton emoji="🔥" count={reacciones?.urgente || 0} onPress={() => onReaccion && onReaccion('urgente')} />
-        <ReactionButton emoji="🚨" count={reacciones?.peligro || 0} onPress={() => onReaccion && onReaccion('peligro')} />
-
-        <TouchableOpacity 
-          style={styles.actionButton}
-          onPress={() => onOpenComments && onOpenComments()}
-        >
-          <Text style={styles.actionIcon}>💬</Text>
-          <Text style={styles.actionCount}>{comentariosCount}</Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.divider} />
-    </TouchableOpacity>
-  );
-}
-
-function ReactionButton({ emoji, count, onPress }: { emoji: string; count: number; onPress: () => void }) {
-  const scale = useRef(new Animated.Value(1)).current;
-
-  const handlePress = () => {
-    Animated.sequence([
-      Animated.timing(scale, { toValue: 1.4, duration: 100, useNativeDriver: true }),
-      Animated.timing(scale, { toValue: 1, duration: 100, useNativeDriver: true }),
-    ]).start();
-    onPress();
-  };
-
-  return (
-    <TouchableOpacity style={styles.actionButton} onPress={handlePress}>
-      <Animated.View style={{ transform: [{ scale }] }}>
-        <Text style={styles.actionIcon}>{emoji}</Text>
-      </Animated.View>
-      <Text style={styles.actionCount}>{count}</Text>
-    </TouchableOpacity>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: '#1C1C1E',
-    padding: 16,
-    borderRadius: 14,
-    marginHorizontal: 16,
-    marginBottom: 10,
-  },
-  cardPremium: {
-    borderWidth: 1,
-    borderColor: '#FFD700',
-  },
-  headerRow: {
+  row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 17,
-    fontWeight: 'bold',
-    textTransform: 'capitalize',
-    flex: 1,
-  },
-  estadoBadge: {
+  body: { flex: 1, gap: 3 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 1 },
+  descripcion: { marginTop: 6 },
+  imagen: { width: '100%', aspectRatio: 16 / 9, borderRadius: radius.control, marginTop: 10 },
+  acciones: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
+  confirmar: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    gap: 3,
+    gap: 6,
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: radius.chip,
   },
-  locateButton: {
-    padding: 4,
-  },
-  locateIcon: {
-    fontSize: 16,
-  },
-  vistasBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#2C2C2E',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  vistasText: {
-    color: '#8E8E93',
-    fontSize: 11,
-  },
-  menuButton: {
-    padding: 4,
-  },
-  menuDots: {
-    fontSize: 20,
-    color: '#8E8E93',
-    fontWeight: 'bold',
-  },
-  estadoIcon: {
-    fontSize: 10,
-  },
-  estadoText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  categoriaRow: {
-    marginBottom: 6,
-  },
-  categoriaLabel: {
-    color: '#DC2626',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  address: {
-    color: '#8E8E93',
-    fontSize: 13,
-    flex: 1,
-    marginRight: 8,
-  },
-  distanceBadge: {
-    backgroundColor: '#2C2C2E',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-  },
-  distance: {
-    color: '#AAAAAA',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  time: {
-    color: '#6B6B6B',
-    fontSize: 11,
-    marginBottom: 4,
-  },
-  creadoPor: {
-    color: '#DC2626',
-    fontSize: 12,
-    fontWeight: '500',
-    marginBottom: 4,
-  },
-  imagen: {
-    width: '100%',
-    height: 140,
-    borderRadius: 10,
-    marginBottom: 8,
-  },
-  description: {
-    color: '#CCCCCC',
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 4,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: '#2C2C2E',
-    marginVertical: 10,
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    alignItems: 'center',
-  },
-  actionButton: {
-    alignItems: 'center',
-    paddingHorizontal: 4,
-    gap: 2,
-  },
-  actionIcon: {
-    fontSize: 18,
-  },
-  actionCount: {
-    color: '#8E8E93',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  actionLabel: {
-    color: '#6B6B6B',
-    fontSize: 10,
-  },
+  contador: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, height: 38 },
 });

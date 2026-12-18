@@ -1,6 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-
-import { View, Text, StyleSheet, Modal, TouchableOpacity, Animated } from 'react-native';
+import { AccessibilityInfo, Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CircleCheck, CircleX, Info } from 'lucide-react-native';
+import { Txt } from './ui/Txt';
+import { useTheme } from '../theme/ThemeContext';
+import { estadoColors, radius } from '../theme/tokens';
 
 interface CustomAlertProps {
   visible: boolean;
@@ -11,157 +15,95 @@ interface CustomAlertProps {
   autoClose?: number; // tiempo en ms para cerrar automático
 }
 
-export default function CustomAlert({ 
-  visible, 
-  title, 
-  message, 
-  type = 'success', 
+// Aviso breve que baja desde arriba; se cierra solo o al tocar en cualquier parte.
+export default function CustomAlert({
+  visible,
+  title,
+  message,
+  type = 'success',
   onClose,
-  autoClose = 9000 
+  autoClose = 9000,
 }: CustomAlertProps) {
-  const scaleAnim = useRef(new Animated.Value(0)).current;
+  const { c } = useTheme();
+  const insets = useSafeAreaInsets();
+  const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (visible) {
-      Animated.spring(scaleAnim, {
-        toValue: 1,
-        friction: 5,
-        tension: 40,
-        useNativeDriver: true,
-      }).start();
-
-      if (autoClose > 0) {
-        const timer = setTimeout(() => {
-          onClose();
-        }, autoClose);
-        return () => clearTimeout(timer);
-      }
-    } else {
-      scaleAnim.setValue(0);
+    if (!visible) {
+      anim.setValue(0);
+      return;
     }
+    let cancelled = false;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .catch(() => false)
+      .then(reduce => {
+        if (cancelled) return;
+        if (reduce) anim.setValue(1);
+        else Animated.spring(anim, { toValue: 1, damping: 20, stiffness: 260, useNativeDriver: true }).start();
+      });
+    AccessibilityInfo.announceForAccessibility(`${title}. ${message}`);
+
+    if (autoClose > 0) {
+      const timer = setTimeout(onClose, autoClose);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [visible]);
 
-  const getIcon = () => {
-    switch(type) {
-      case 'success': return '✅';
-      case 'error': return '❌';
-      case 'info': return 'ℹ️';
-      default: return '✅';
-    }
-  };
+  const tono = type === 'error' ? estadoColors.falso : type === 'info' ? c.text : estadoColors.confirmado;
+  const Icon = type === 'error' ? CircleX : type === 'info' ? Info : CircleCheck;
 
-  const getColors = () => {
-    switch(type) {
-      case 'success': return {
-        icon: '#4CAF50',
-        button: '#4CAF50',
-      };
-      case 'error': return {
-        icon: '#F44336',
-        button: '#DC2626',
-      };
-      case 'info': return {
-        icon: '#2196F3',
-        button: '#1976D2',
-      };
-      default: return {
-        icon: '#4CAF50',
-        button: '#4CAF50',
-      };
-    }
-  };
-
-  const colors = getColors();
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [-24, 0] });
 
   return (
-    <Modal
-      transparent={true}
-      visible={visible}
-      animationType="fade"
-      onRequestClose={onClose}
-    >
-      <View style={styles.modalOverlay}>
-        <Animated.View 
+    <Modal transparent visible={visible} animationType="none" statusBarTranslucent onRequestClose={onClose}>
+      <Pressable style={styles.root} onPress={onClose} accessibilityRole="button" accessibilityLabel="Cerrar aviso">
+        <Animated.View
           style={[
-            styles.alertContainer,
+            styles.toast,
             {
-              transform: [{ scale: scaleAnim }],
-              backgroundColor: '#1C1C1E',
-            }
+              marginTop: insets.top + 12,
+              backgroundColor: c.surface,
+              borderColor: c.line,
+              opacity: anim,
+              transform: [{ translateY }],
+            },
           ]}
         >
-           <View style={[styles.iconContainer, { backgroundColor: `${colors.icon}20` }]}>
-           <Text style={[styles.icon, { color: colors.icon }]}>{getIcon()}</Text>
+          <View style={[styles.franja, { backgroundColor: tono }]} />
+          <Icon size={24} color={tono} strokeWidth={2.4} />
+          <View style={{ flex: 1 }}>
+            <Txt v="bodyStrong">{title}</Txt>
+            {message ? <Txt v="small" color={c.muted} style={{ marginTop: 2 }}>{message}</Txt> : null}
           </View>
-          
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message}>{message}</Text>
-          
-          <TouchableOpacity 
-            style={[styles.button, { backgroundColor: colors.button }]} 
-            onPress={onClose}
-          >
-            <Text style={styles.buttonText}>OK</Text>
-          </TouchableOpacity>
         </Animated.View>
-      </View>
+      </Pressable>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  alertContainer: {
-    width: '80%',
-    borderRadius: 20,
-    padding: 24,
-    alignItems: 'center',
+  root: { flex: 1, paddingHorizontal: 12 },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingVertical: 14,
+    paddingLeft: 18,
+    paddingRight: 16,
+    borderRadius: radius.tile,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 10,
+    shadowOpacity: 0.25,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
   },
-  iconContainer: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  icon: {
-    fontSize: 32,
-  },
-  title: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  message: {
-    color: '#8E8E93',
-    fontSize: 16,
-    textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 22,
-  },
-  button: {
-    paddingHorizontal: 40,
-    paddingVertical: 12,
-    borderRadius: 10,
-    minWidth: 120,
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  franja: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 4 },
 });
