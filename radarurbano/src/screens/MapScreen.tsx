@@ -39,6 +39,7 @@ const API_URL = 'https://radarurbano-1.onrender.com/api';
 const SOCKET_URL = 'https://radarurbano-1.onrender.com';
 
 const TREINTA_MIN = 30 * 60 * 1000;
+const MAX_PULSOS = 12;
 const LIMITE_VISTAS = 5;
 
 // Región por defecto si no hay permiso de ubicación (centro de Santiago).
@@ -889,6 +890,19 @@ export default function MapScreen() {
       return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
     });
 
+  // Marcadores con ping de radar: los de la categoría filtrada y los de menos de 30 minutos
+  // (incluido el que acabas de reportar), más el que está abierto. Con tope, porque en Android
+  // cada marcador animado se vuelve a dibujar como imagen varias veces por segundo.
+  const edad = (r: Reporte) => (r.createdAt ? ahora - new Date(r.createdAt).getTime() : Infinity);
+  const pulsantes = new Set(
+    reportesUnicos
+      .filter(r => (filtroCategoria !== 'todos' && getTipo(r.tipo).categoria === filtroCategoria) || edad(r) < TREINTA_MIN)
+      .sort((a, b) => edad(a) - edad(b))
+      .slice(0, MAX_PULSOS)
+      .map(r => r._id)
+  );
+  if (cardModalVisible && selectedReporte) pulsantes.add(selectedReporte._id);
+
   const hayFiltros = filtroCategoria !== 'todos' || filtroEstado !== 'todos';
   const lugar = regionSeleccionada === 0 ? 'Cerca de ti' : regionesChile[regionSeleccionada].nombre;
   const orden = ORDENES.find(o => o.key === ordenActual) ?? ORDENES[0];
@@ -953,21 +967,27 @@ export default function MapScreen() {
             setSelectedCoordinate({ latitude, longitude });
           }}
         >
-          {reportesUnicos.map(reporte => (
-            <MapMarker
-              key={reporte._id}
-              coordinate={{
-                latitude: reporte.ubicacion.coordinates[1],
-                longitude: reporte.ubicacion.coordinates[0],
-              }}
-              tipo={reporte.tipo}
-              outline={c.mapOutline}
-              reciente={!!reporte.createdAt && ahora - new Date(reporte.createdAt).getTime() < TREINTA_MIN}
-              falso={reporte.estado === 'falso'}
-              seleccionado={cardModalVisible && selectedReporte?._id === reporte._id}
-              onPress={() => mostrarOpcionesCard(reporte)}
-            />
-          ))}
+          {reportesUnicos.map(reporte => {
+            const seleccionado = cardModalVisible && selectedReporte?._id === reporte._id;
+            const pulso = pulsantes.has(reporte._id);
+            return (
+              <MapMarker
+                key={reporte._id}
+                coordinate={{
+                  latitude: reporte.ubicacion.coordinates[1],
+                  longitude: reporte.ubicacion.coordinates[0],
+                }}
+                tipo={reporte.tipo}
+                outline={c.mapOutline}
+                pulso={pulso}
+                atenuado={filtroCategoria !== 'todos' && getTipo(reporte.tipo).categoria !== filtroCategoria}
+                falso={reporte.estado === 'falso'}
+                seleccionado={seleccionado}
+                zIndex={seleccionado ? 10 : pulso ? 2 : 1}
+                onPress={() => mostrarOpcionesCard(reporte)}
+              />
+            );
+          })}
 
           {selectedCoordinate && (
             <PuntoElegido
