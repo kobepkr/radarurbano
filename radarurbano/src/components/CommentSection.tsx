@@ -1,32 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
-import axios from 'axios';
 import { SendHorizontal } from 'lucide-react-native';
 import { Txt } from './ui/Txt';
 import { Avatar } from './ui/primitives';
 import { useTheme } from '../theme/ThemeContext';
 import { estadoColors, fonts, radius } from '../theme/tokens';
-
-const API_URL = 'https://radarurbano-1.onrender.com/api';
-
-interface Comentario {
-  _id?: string;
-  usuarioId: string;
-  nombre: string;
-  texto: string;
-  createdAt: string;
-}
+import { Comentario, comentar, comentariosDe, mensajeDeError } from '../services/api';
 
 interface CommentSectionProps {
   reporteId: string;
   esPremium: boolean;
-  token: string;
   onComentarioAgregado?: () => void;
 }
 
 export const CommentSection: React.FC<CommentSectionProps> = ({
   reporteId,
-  token,
   onComentarioAgregado,
 }) => {
   const { c } = useTheme();
@@ -38,8 +26,7 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
 
   const cargarComentarios = async () => {
     try {
-      const response = await axios.get(`${API_URL}/reportes/${reporteId}/comentarios`);
-      setComentarios(response.data.comentarios || []);
+      setComentarios(await comentariosDe(reporteId));
     } catch (e) {
       console.error('Error cargando comentarios:', e);
     } finally {
@@ -53,19 +40,12 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
     setEnviando(true);
     setError('');
     try {
-      const response = await axios.post(
-        `${API_URL}/reportes/${reporteId}/comentarios`,
-        { texto: nuevoComentario.trim() },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (response.data.success) {
-        setNuevoComentario('');
-        await cargarComentarios();
-        if (onComentarioAgregado) onComentarioAgregado();
-      }
-    } catch (e: any) {
-      setError(e.response?.data?.error || 'No se pudo publicar el comentario. Revisa tu conexión e inténtalo de nuevo.');
+      await comentar(reporteId, nuevoComentario.trim());
+      setNuevoComentario('');
+      await cargarComentarios();
+      if (onComentarioAgregado) onComentarioAgregado();
+    } catch (e) {
+      setError(mensajeDeError(e, 'No se pudo publicar el comentario. Revisa tu conexión e inténtalo de nuevo.'));
     } finally {
       setEnviando(false);
     }

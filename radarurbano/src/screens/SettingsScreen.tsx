@@ -4,7 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
-import axios from 'axios';
+import * as api from '../services/api';
+import { cerrarSesion } from '../services/sesion';
 import { Bell, Camera, Eye, FileText, MapPin, PawPrint, Radar, Shield, Star, Trash2, LucideIcon } from 'lucide-react-native';
 import { Txt } from '../components/ui/Txt';
 import { Button, Chip, Group, Row, TopBar } from '../components/ui/primitives';
@@ -12,7 +13,6 @@ import { Sheet } from '../components/ui/Sheet';
 import { useTheme } from '../theme/ThemeContext';
 import { premiumColor } from '../theme/tokens';
 
-const API_URL = 'https://radarurbano-1.onrender.com/api';
 
 // Muestra qué código está corriendo: el que vino en el APK o una actualización OTA (id corto + fecha de publicación).
 const dosDigitos = (n: number) => String(n).padStart(2, '0');
@@ -134,12 +134,10 @@ export default function SettingsScreen() {
     setNotificaciones(value);
     await AsyncStorage.setItem('notificaciones', String(value));
     try {
-      const token = await AsyncStorage.getItem('token');
-      await axios.post(`${API_URL}/usuarios/toggle-notificaciones`, {}, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      await api.configurarNotificaciones(value);
     } catch (e) {
       setNotificaciones(!value);
+      await AsyncStorage.setItem('notificaciones', String(!value));
     }
   };
 
@@ -157,15 +155,21 @@ export default function SettingsScreen() {
   const eliminarCuenta = () => {
     Alert.alert(
       'Eliminar cuenta',
-      '¿Seguro? Esta acción no se puede deshacer.',
+      'Se borran tu cuenta, tu perfil y tus fotos. Tus alertas y comentarios quedan publicados como Anónimo. No se puede deshacer.',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
           text: 'Eliminar',
           style: 'destructive',
-          onPress: () => {
-            // Al borrar la sesión local, App vuelve a mostrar el inicio de sesión.
-            AsyncStorage.clear();
+          onPress: async () => {
+            try {
+              await api.eliminarCuenta();
+              // Al cerrar la sesión, App vuelve a mostrar el inicio de sesión.
+              await cerrarSesion();
+              await AsyncStorage.clear();
+            } catch (e) {
+              Alert.alert('No se pudo eliminar la cuenta', api.mensajeDeError(e, 'Inténtalo de nuevo en unos minutos.'));
+            }
           },
         },
       ],

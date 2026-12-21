@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import io from 'socket.io-client';
 import {
   ActivityIndicator, Alert, Image, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions,
 } from 'react-native';
@@ -9,7 +8,9 @@ import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios, { AxiosResponse } from 'axios';
+import * as api from '../services/api';
+import { ApiError, mensajeDeError, Reporte } from '../services/api';
+import { supabase } from '../lib/supabase';
 import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { DrawerNavigationProp } from '@react-navigation/drawer';
 import * as ImagePicker from 'expo-image-picker';
@@ -34,9 +35,6 @@ import { useTheme } from '../theme/ThemeContext';
 import { Categoria, estadoColors, premiumColor, radius } from '../theme/tokens';
 import { FILTROS_CATEGORIA, GRUPOS_REPORTE, getTipo } from '../theme/tipos';
 import { mapStyleDark, mapStyleLight } from '../theme/mapStyles';
-
-const API_URL = 'https://radarurbano-1.onrender.com/api';
-const SOCKET_URL = 'https://radarurbano-1.onrender.com';
 
 const TREINTA_MIN = 30 * 60 * 1000;
 const MAX_PULSOS = 12;
@@ -66,36 +64,6 @@ const REACCIONES: { key: 'like' | 'urgente' | 'peligro'; label: string; Icon: Lu
 
 // Las descripciones generadas automáticamente ("Reporte de Choque") no aportan nada nuevo.
 const esDescripcionAuto = (d?: string) => !d || /^Reporte de /i.test(d) || d.includes('pendiente de sincronizar');
-
-interface Reporte {
-  _id: string;
-  tipo: string;
-  descripcion: string;
-  ubicacion: {
-    coordinates: [number, number];
-  };
-  confirmaciones: number;
-  reportesFalsos: number;
-  estado: string;
-  archivado: boolean;
-  createdAt?: string;
-  confirmadoPor?: string[];
-  reacciones?: {
-    like?: number;
-    urgente?: number;
-    peligro?: number;
-  };
-  comentarios?: Array<{
-    _id?: string;
-    usuarioId: string;
-    nombre: string;
-    texto: string;
-    createdAt: string;
-  }>;
-  imagenUrl?: string | null;
-  creadoPor?: string;
-  creadoPorNombre?: string;
-}
 
 interface Coordinate {
   latitude: number;
@@ -182,7 +150,6 @@ export default function MapScreen() {
   const [region, setRegion] = useState<any>(null);
   const [reportes, setReportes] = useState<Reporte[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [token, setToken] = useState<string>('');
   const [sheetIndex, setSheetIndex] = useState(0);
   const [modalVisible, setModalVisible] = useState(false);
   const [loadingReporte, setLoadingReporte] = useState(false);
@@ -227,8 +194,7 @@ export default function MapScreen() {
   // ========== REFS ==========
   const mapRef = useRef<MapView>(null);
   const sheetRef = useRef<BottomSheet>(null);
-  const socketRef = useRef<any>(null);
-  const isSocketConnected = useRef(false);
+  const userLocationRef = useRef<Coordinate | null>(null);
 
   // Altura de la hoja plegada: asa + encabezado + fila de filtros.
   const alturaPlegada = 152 + insets.bottom;
@@ -243,23 +209,9 @@ export default function MapScreen() {
     setCargandoReportes(true);
     setErrorReportes(false);
     try {
-      // El servidor (plan gratuito de Render) tarda hasta ~1 minuto en despertar si estuvo inactivo.
-      const response: AxiosResponse<Reporte[]> = await axios.get(`${API_URL}/reportes/cercanos`, {
-        params: { lat, lng, radio: radioFinal },
-        timeout: 75000,
-      });
-
-      const reportesLimpios = response.data.map(reporte => ({
-        ...reporte,
-        confirmadoPor: Array.isArray(reporte.confirmadoPor) ? reporte.confirmadoPor : [],
-        confirmaciones: typeof reporte.confirmaciones === 'number' ? reporte.confirmaciones : 0,
-        reportesFalsos: typeof reporte.reportesFalsos === 'number' ? reporte.reportesFalsos : 0,
-        tipo: reporte.tipo || '',
-        descripcion: reporte.descripcion || '',
-        estado: reporte.estado || 'no_confirmado',
-      }));
-
-      setReportes(reportesLimpios);
+      const lista = await api.reportesCercanos(lat, lng, radioFinal);
+      setReportes(lista);
+      setReportesConfirmados(new Set(lista.filter(r => r.yaConfirmado).map(r => r._id)));
     } catch (error) {
       console.error('Error cargando reportes:', error);
       setErrorReportes(true);
@@ -282,18 +234,15 @@ export default function MapScreen() {
 
     try {
       if (isOnline) {
-        const response: AxiosResponse<Reporte> = await axios.post(`${API_URL}/reportes`, {
+        const nuevoReporte = await api.crearReporte({
           tipo,
-          descripcion: esPremium && descripcionCustom.trim() ? descripcionCustom.trim() : `Reporte de ${nombreTipo}`,
+          descripcion: esPremium && descripcionCustom.trim() ? descripcionCustom.trim() : null,
           lat: targetCoord.latitude,
           lng: targetCoord.longitude,
-          imagen: imagenSeleccionada,
-        }, {
-          headers: { Authorization: `Bearer ${token}` },
+          imagenBase64: esPremium ? imagenSeleccionada : null,
         });
-
-        const nuevoReporte = response.data;
-        setReportes(prev => [nuevoReporte, ...prev]);
+        // El tiempo real puede traerla antes que la respuesta: no se duplica.
+        setReportes(prev => (prev.some(r => r._id === nuevoReporte._id) ? prev : [nuevoReporte, ...prev]));
         setModalVisible(false);
         setSelectedCoordinate(null);
         setDescripcionCustom('');
@@ -339,7 +288,7 @@ export default function MapScreen() {
       }
     } catch (error) {
       console.error('Error creando reporte:', error);
-      showAlert('No se pudo publicar', 'Revisa tu conexión e inténtalo de nuevo.', 'error');
+      showAlert('No se pudo publicar', mensajeDeError(error, 'Revisa tu conexión e inténtalo de nuevo.'), 'error');
     } finally {
       setLoadingReporte(false);
     }
@@ -347,19 +296,16 @@ export default function MapScreen() {
 
   const verificarLimiteAntesCrear = async () => {
     try {
-      const t = await AsyncStorage.getItem('token');
-      const response = await axios.get(`${API_URL}/usuarios/limite-reportes`, {
-        headers: { Authorization: `Bearer ${t}` },
-      });
+      const limite = await api.limiteReportes();
 
-      if (response.data.es_premium) {
+      if (limite.es_premium) {
         return true;
       }
 
-      if (response.data.restantes <= 0) {
+      if (limite.restantes <= 0) {
         showAlert(
           'Llegaste al límite de hoy',
-          `Ya usaste tus ${response.data.limite} reportes de hoy. Mañana puedes publicar más.`,
+          `Ya usaste tus ${limite.limite} reportes de hoy. Mañana puedes publicar más.`,
           'info'
         );
         return false;
@@ -374,44 +320,45 @@ export default function MapScreen() {
 
   const confirmarReporte = async (id: string) => {
     try {
-      await axios.post(`${API_URL}/reportes/${id}/confirmar`, {}, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const actualizado = await api.confirmarReporte(id);
+      setReportes(prev => prev.map(r => (r._id === id ? actualizado : r)));
       setReportesConfirmados(prev => new Set(prev).add(id));
       const confDadas = await AsyncStorage.getItem('confirmacionesDadas');
       await AsyncStorage.setItem('confirmacionesDadas', String((confDadas ? Number(confDadas) : 0) + 1));
-    } catch (error: any) {
-      if (error.response?.status === 400) {
+    } catch (error) {
+      if (error instanceof ApiError && error.codigo === 'RU409') {
         setReportesConfirmados(prev => new Set(prev).add(id));
         showAlert('Ya la habías confirmado', 'Cada persona puede confirmar una alerta una sola vez.', 'info');
+      } else if (error instanceof ApiError && error.codigo?.startsWith('RU')) {
+        showAlert('No se pudo confirmar', error.message, 'info');
       } else {
-        showAlert('No se pudo confirmar', 'Revisa tu conexión e inténtalo de nuevo.', 'error');
+        showAlert('No se pudo confirmar', mensajeDeError(error, 'Revisa tu conexión e inténtalo de nuevo.'), 'error');
       }
     }
   };
 
   const reportarFalso = async (id: string) => {
     try {
-      await axios.post(`${API_URL}/reportes/${id}/reportar-falso`, {}, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const actualizado = await api.reportarFalso(id);
+      setReportes(prev => (actualizado.archivado
+        ? prev.filter(r => r._id !== id)
+        : prev.map(r => (r._id === id ? actualizado : r))));
       showAlert('Marcada como falsa', 'Gracias por avisar. Esto ayuda a que el mapa sea confiable.', 'info');
     } catch (error) {
       console.error('Error reportando falso:', error);
-      showAlert('No se pudo marcar como falsa', 'Revisa tu conexión e inténtalo de nuevo.', 'error');
+      const info = error instanceof ApiError && error.codigo?.startsWith('RU');
+      showAlert('No se pudo marcar como falsa', mensajeDeError(error, 'Revisa tu conexión e inténtalo de nuevo.'), info ? 'info' : 'error');
     }
   };
 
   const eliminarReporte = async (id: string) => {
     try {
-      await axios.delete(`${API_URL}/reportes/${id}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      await api.eliminarReporte(id);
       setReportes(prev => prev.filter(r => r._id !== id));
       setCardModalVisible(false);
       showAlert('Reporte eliminado', 'Ya no aparece en el mapa.', 'success');
     } catch (error) {
-      showAlert('No se pudo eliminar', 'Inténtalo de nuevo en un momento.', 'error');
+      showAlert('No se pudo eliminar', mensajeDeError(error, 'Inténtalo de nuevo en un momento.'), 'error');
     }
   };
 
@@ -434,41 +381,28 @@ export default function MapScreen() {
   const editarReporte = async () => {
     if (!editReporteId) return;
     try {
-      const body: any = {};
-      if (editDescripcion.trim()) body.descripcion = editDescripcion.trim();
-      if (imagenSeleccionada) body.imagen = imagenSeleccionada;
-      if (Object.keys(body).length === 0) { setEditModalVisible(false); return; }
+      const descripcion = editDescripcion.trim();
+      if (!descripcion && !imagenSeleccionada) { setEditModalVisible(false); return; }
 
-      await axios.put(`${API_URL}/reportes/${editReporteId}`, body,
-        { headers: { Authorization: `Bearer ${token}` } });
-      setReportes(prev => prev.map(r => r._id === editReporteId
-        ? { ...r, descripcion: editDescripcion.trim() || r.descripcion }
-        : r));
+      const actualizado = await api.editarReporte(editReporteId, {
+        descripcion: descripcion || undefined,
+        imagenBase64: esPremium ? imagenSeleccionada : null,
+      });
+      setReportes(prev => prev.map(r => (r._id === editReporteId ? actualizado : r)));
       setEditModalVisible(false);
       setImagenSeleccionada(null);
       showAlert('Cambios guardados', 'Tu reporte se actualizó.', 'success');
     } catch (error) {
-      showAlert('No se pudieron guardar los cambios', 'Revisa tu conexión e inténtalo de nuevo.', 'error');
+      showAlert('No se pudieron guardar los cambios', mensajeDeError(error, 'Revisa tu conexión e inténtalo de nuevo.'), 'error');
     }
   };
 
   const reaccionarReporte = async (reporteId: string, tipo: string) => {
     try {
-      const response = await axios.post(
-        `${API_URL}/reportes/${reporteId}/reaccionar`,
-        { tipo },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      if (response.data.success) {
-        setReportes(prev => prev.map(r =>
-          r._id === reporteId
-            ? { ...r, reacciones: response.data.reacciones }
-            : r
-        ));
-      }
+      const resultado = await api.reaccionar(reporteId, tipo as api.TipoReaccion);
+      setReportes(prev => prev.map(r => (r._id === reporteId ? { ...r, reacciones: resultado.reacciones } : r)));
     } catch (error: any) {
-      const msg = error.response?.data?.error || 'Revisa tu conexión e inténtalo de nuevo.';
+      const msg = mensajeDeError(error, 'Revisa tu conexión e inténtalo de nuevo.');
       console.error('Error al reaccionar:', error);
       showAlert('No se pudo reaccionar', msg, 'error');
     }
@@ -596,9 +530,6 @@ export default function MapScreen() {
 
     const inicializar = async () => {
       try {
-        const t = await AsyncStorage.getItem('token');
-        if (isMounted) setToken(t || '');
-
         const usuarioStr = await AsyncStorage.getItem('usuario');
         if (usuarioStr && isMounted) {
           const usuario = JSON.parse(usuarioStr);
@@ -678,89 +609,48 @@ export default function MapScreen() {
     };
   }, []);
 
-  // ========== EFECTO 2: SOCKET.IO ==========
+  // ========== EFECTO 2: TIEMPO REAL ==========
   useEffect(() => {
-    if (isSocketConnected.current) {
-      return;
-    }
+    userLocationRef.current = userLocation;
+  }, [userLocation]);
 
-    socketRef.current = io(SOCKET_URL, {
-      transports: ['websocket'],
-      reconnection: true,
-      reconnectionAttempts: 5,
-      reconnectionDelay: 1000,
-    });
-
-    socketRef.current.on('connect', () => {
-      isSocketConnected.current = true;
-    });
-
-    socketRef.current.on('nuevo-reporte', (nuevoReporte: Reporte) => {
-      setReportes(prev => {
-        const existe = prev.find(r => r._id === nuevoReporte._id);
-        if (existe) return prev;
-
-        if (userLocation) {
-          const [rLng, rLat] = nuevoReporte.ubicacion.coordinates;
-          const dist = calcularDistancia(userLocation.latitude, userLocation.longitude, rLat, rLng);
-          if (dist > 50) return prev;
-        }
-
-        return [nuevoReporte, ...prev];
-      });
-    });
-
-    socketRef.current.on('reporte-actualizado', (reporteActualizado: Reporte) => {
-      setReportes(prev => {
-        if (reporteActualizado.archivado) {
-          return prev.filter(r => r._id !== reporteActualizado._id);
-        }
-
-        const existe = prev.some(r => r._id === reporteActualizado._id);
-        if (existe) {
-          return prev.map(r => r._id === reporteActualizado._id ? reporteActualizado : r);
-        }
-
-        return [reporteActualizado, ...prev];
-      });
-    });
-
-    socketRef.current.on('disconnect', () => {
-      isSocketConnected.current = false;
-    });
-
-    socketRef.current.on('connect_error', (error: any) => {
-      console.error('Error de conexión del socket:', error.message);
-    });
-
-    return () => {
-      if (socketRef.current) {
-        socketRef.current.removeAllListeners();
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
-      isSocketConnected.current = false;
+  // Altas y cambios de alertas en vivo (Supabase Realtime). Solo se suman las nuevas que están cerca.
+  useEffect(() => {
+    const estaCerca = (r: Reporte) => {
+      const ubicacion = userLocationRef.current;
+      if (!ubicacion) return true;
+      const [rLng, rLat] = r.ubicacion.coordinates;
+      return calcularDistancia(ubicacion.latitude, ubicacion.longitude, rLat, rLng) <= 50;
     };
+
+    return api.escucharReportes((reporte, evento) => {
+      setReportes(prev => {
+        const anterior = prev.find(r => r._id === reporte._id);
+        if (reporte.archivado) return anterior ? prev.filter(r => r._id !== reporte._id) : prev;
+        if (anterior) {
+          // El tiempo real no sabe si esta persona confirmó: se conserva lo que ya se sabía.
+          return prev.map(r => (r._id === reporte._id ? { ...reporte, yaConfirmado: r.yaConfirmado } : r));
+        }
+        return evento === 'INSERT' && estaCerca(reporte) ? [reporte, ...prev] : prev;
+      });
+    });
   }, []);
 
   // ========== EFECTO 3: ACTUALIZAR UBICACIÓN ==========
   useEffect(() => {
     const actualizar = async () => {
-      if (!region || !token) return;
+      // Para los avisos push vale la ubicación real; si no hay GPS, la zona que se está mirando.
+      const punto = userLocation ?? region;
+      if (!punto) return;
       try {
-        await axios.post(`${API_URL}/usuarios/ubicacion`, {
-          lat: region.latitude,
-          lng: region.longitude,
-        }, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        await api.actualizarUbicacion(punto.latitude, punto.longitude);
       } catch (error) {
         console.error('Error actualizando ubicación:', error);
       }
     };
 
     actualizar();
-  }, [region, token]);
+  }, [region, userLocation]);
 
   // ========== EFECTO 4: CARGAR REPORTES PENDIENTES OFFLINE ==========
   useEffect(() => {
@@ -778,9 +668,9 @@ export default function MapScreen() {
         const pendingCount = await offlineReportService.getPendingCount();
         if (pendingCount > 0) {
           setSyncing(true);
-          const tokenStored = await AsyncStorage.getItem('token');
-          if (tokenStored) {
-            await offlineReportService.syncPendingReports(tokenStored);
+          const { data: { session } } = await supabase.auth.getSession();
+          if (session) {
+            await offlineReportService.syncPendingReports();
 
             if (region) {
               await cargarReportes(region.latitude, region.longitude);
@@ -1167,7 +1057,7 @@ export default function MapScreen() {
                 onFalseReport={() => pedirMarcarFalso(reporte)}
                 reacciones={reporte.reacciones}
                 onReaccion={(tipo) => reaccionarReporte(reporte._id, tipo)}
-                comentariosCount={reporte.comentarios?.length || 0}
+                comentariosCount={reporte.comentariosCount ?? 0}
                 onOpenComments={() => abrirComentarios(reporte)}
                 onLocate={() => verEnMapa(reporte)}
                 creadoPorNombre={reporte.creadoPorNombre}
@@ -1357,7 +1247,7 @@ export default function MapScreen() {
               <Row
                 icon={MessageCircle}
                 label="Comentarios"
-                value={String(detalle.comentarios?.length || 0)}
+                value={String(detalle.comentariosCount ?? 0)}
                 onPress={() => {
                   setCardModalVisible(false);
                   abrirComentarios(detalle);
@@ -1487,7 +1377,6 @@ export default function MapScreen() {
           <CommentSection
             reporteId={reporteParaComentar._id}
             esPremium={esPremium}
-            token={token}
             onComentarioAgregado={() => {
               if (region) {
                 cargarReportes(region.latitude, region.longitude);

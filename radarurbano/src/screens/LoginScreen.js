@@ -14,10 +14,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { ArrowLeft, Eye, EyeOff } from 'lucide-react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
-import * as Notifications from 'expo-notifications';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
+import { supabase } from '../lib/supabase';
+import { mensajeDeError, telefonoRegistrado } from '../services/api';
 import { Txt } from '../components/ui/Txt';
 import { Button, Field, IconButton } from '../components/ui/primitives';
 import { CategoryPlate } from '../components/ui/CategoryPlate';
@@ -30,7 +29,21 @@ GoogleSignin.configure({
   scopes: ['profile', 'email'],
 });
 
-const API_URL = 'https://radarurbano-1.onrender.com/api';
+const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
+const MENSAJE_PASSWORD = 'La contraseña necesita al menos 8 caracteres, con una mayúscula, una minúscula, un número y un símbolo.';
+
+// Errores de Supabase Auth → mensajes en español.
+const mensajeAuth = (error, porDefecto) => {
+  const m = (error?.message || '').toLowerCase();
+  if (m.includes('invalid login credentials')) return 'El correo o la contraseña no son correctos.';
+  if (m.includes('email not confirmed')) return 'Tu cuenta aún no está activada. Ingresa el código que te enviamos por correo.';
+  if (m.includes('already registered') || m.includes('already been registered')) return 'Ya hay una cuenta con ese correo. Inicia sesión o recupera tu contraseña.';
+  if (m.includes('expired') || (m.includes('invalid') && (m.includes('otp') || m.includes('token')))) return 'El código no es correcto o ya venció. Pide uno nuevo.';
+  if (m.includes('weak') || m.includes('password should')) return MENSAJE_PASSWORD;
+  if (m.includes('rate limit') || m.includes('too many') || m.includes('security purposes')) return 'Hiciste muchos intentos seguidos. Espera unos minutos y vuelve a intentarlo.';
+  if (m.includes('database error saving new user')) return 'No pudimos crear la cuenta. Revisa que el teléfono no esté registrado en otra cuenta.';
+  return mensajeDeError(error, porDefecto);
+};
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -41,7 +54,6 @@ export default function LoginScreen() {
   const [telefono, setTelefono] = useState('');
   const [mostrarVerificacion, setMostrarVerificacion] = useState(false);
   const [codigoVerificacion, setCodigoVerificacion] = useState('');
-  const [usuarioIdTemporal, setUsuarioIdTemporal] = useState('');
   const [mostrarRecuperar, setMostrarRecuperar] = useState(false);
   const [codigoReset, setCodigoReset] = useState('');
   const [nuevaPassword, setNuevaPassword] = useState('');
@@ -50,45 +62,31 @@ export default function LoginScreen() {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
 
+  // Al iniciar sesión, App detecta la sesión de Supabase y muestra el mapa.
   const googleLogin = async () => {
     setLoading(true);
     try {
       await GoogleSignin.hasPlayServices();
-      const userInfo = await GoogleSignin.signIn();
-      console.log('Google user:', userInfo.user.email);
-      if (!userInfo.idToken) {
+      const respuesta = await GoogleSignin.signIn();
+      // v16 devuelve { type, data }; versiones anteriores devolvían el usuario directo.
+      if (respuesta?.type === 'cancelled') return;
+      const idToken = respuesta?.data?.idToken ?? respuesta?.idToken;
+      if (!idToken) {
         Alert.alert('Error', 'Google no devolvió un token. Inténtalo de nuevo.');
-        setLoading(false);
         return;
       }
-      const res = await axios.post(`${API_URL}/usuarios/google-login`, { idToken: userInfo.idToken });
-      await AsyncStorage.setItem('token', res.data.token);
-      await AsyncStorage.setItem('usuario', JSON.stringify(res.data.usuario));
+      const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: idToken });
+      if (error) throw error;
     } catch (error) {
+      if (error?.code === 'SIGN_IN_CANCELLED' || error?.code === 'CANCELED' || error?.code === '12501') return;
       console.error('Google login error:', error);
-      if (error.code === 'SIGN_IN_CANCELLED' || error.code === 'CANCELED') {
-        setLoading(false);
-        return;
-      }
-      const msg = error.response?.data?.error || error.message || 'No se pudo iniciar sesión con Google.';
-      Alert.alert('Error', msg);
+      Alert.alert('Error', mensajeAuth(error, 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.'));
     } finally {
       setLoading(false);
     }
   };
 
-  const savePushToken = async (userId, token) => {
-    try {
-      const pushToken = await Notifications.getExpoPushTokenAsync();
-      await axios.post(`${API_URL}/usuarios/push-token`, {
-        pushToken: pushToken.data
-      }, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-    } catch (error) {
-      console.error('Error guardando push token:', error);
-    }
-  };
+  const correo = () => email.trim().toLowerCase();
 
   const handleSubmit = async () => {
     if (!email || !password) {
@@ -103,13 +101,12 @@ export default function LoginScreen() {
 
     if (isRegistro) {
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(email)) {
+      if (!emailRegex.test(correo())) {
         Alert.alert('Error', 'Ingresa un correo válido, por ejemplo nombre@correo.com.');
         return;
       }
-      const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
-      if (!passwordRegex.test(password)) {
-        Alert.alert('Error', 'La contraseña necesita al menos 8 caracteres, con una mayúscula, una minúscula, un número y un símbolo.');
+      if (!PASSWORD_REGEX.test(password)) {
+        Alert.alert('Error', MENSAJE_PASSWORD);
         return;
       }
       if (nombre.trim().length < 4) {
@@ -121,101 +118,55 @@ export default function LoginScreen() {
         Alert.alert('Error', 'Ingresa un teléfono válido, de 8 a 15 dígitos.');
         return;
       }
+      await realizarRegistro();
+      return;
     }
 
     setLoading(true);
     try {
-      const endpoint = isRegistro ? '/usuarios/registro' : '/usuarios/login';
-      const body = isRegistro 
-        ? { nombre, email, password, telefono }
-        : { email, password };
-      
-      if (isRegistro) {
-        Alert.alert(
-          'Verificación de cuenta',
-          'Te enviaremos un código de 6 dígitos a tu correo para verificar la cuenta.',
-          [
-            { text: 'Cancelar', style: 'cancel', onPress: () => setLoading(false) },
-            { text: 'Aceptar', onPress: () => realizarRegistro(endpoint, body) },
-          ]
-        );
+      const { error } = await supabase.auth.signInWithPassword({ email: correo(), password });
+      if (error) {
+        if ((error.message || '').toLowerCase().includes('email not confirmed')) {
+          setCodigoVerificacion('');
+          setMostrarVerificacion(true);
+          await supabase.auth.resend({ type: 'signup', email: correo() }).catch(() => {});
+          return;
+        }
+        throw error;
+      }
+    } catch (error) {
+      Alert.alert('Error', mensajeAuth(error, 'No se pudo iniciar sesión. Inténtalo de nuevo.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Si el proyecto pide confirmar el correo, Supabase no entrega sesión y se pide el código de 6 dígitos.
+  const realizarRegistro = async () => {
+    setLoading(true);
+    try {
+      const telefonoLimpio = telefono.replace(/\s/g, '');
+      if (await telefonoRegistrado(telefonoLimpio)) {
+        Alert.alert('Error', 'Ese teléfono ya está registrado en otra cuenta.');
         return;
       }
-      
-      const response = await axios.post(`${API_URL}${endpoint}`, body);
-      await AsyncStorage.setItem('token', response.data.token);
-      await AsyncStorage.setItem('usuario', JSON.stringify(response.data.usuario));
-      await savePushToken(response.data.usuario.id, response.data.token);
-    } catch (error) {
-      Alert.alert('Error', error.response?.data?.error || 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.');
-      setLoading(false);
-    }
-  };
-
-  const solicitarRecuperacion = async () => {
-    if (!email) {
-      Alert.alert('Error', 'Ingresa tu correo.');
-      return;
-    }
-    setLoading(true);
-    try {
-      const response = await axios.post(`${API_URL}/usuarios/recuperar-password`, { email });
-      setUsuarioIdTemporal(response.data.usuarioId);
-      setCodigoReset('');
-      setPasoRecuperar(1);
-      const msg = response.data.codigo
-        ? `Te enviamos un código a tu correo. Código: ${response.data.codigo}`
-        : 'Te enviamos un código de 6 dígitos a tu correo.';
-      Alert.alert('Recuperación', msg);
-    } catch (error) {
-      Alert.alert('Error', error.response?.data?.error || 'No encontramos una cuenta con ese correo.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const confirmarRecuperacion = async () => {
-    if (codigoReset.length !== 6) {
-      Alert.alert('Error', 'Ingresa el código de 6 dígitos.');
-      return;
-    }
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]).{8,}$/;
-    if (!passwordRegex.test(nuevaPassword)) {
-      Alert.alert('Error', 'La contraseña necesita al menos 8 caracteres, con una mayúscula, una minúscula, un número y un símbolo.');
-      return;
-    }
-    setLoading(true);
-    try {
-      await axios.post(`${API_URL}/usuarios/confirmar-recuperacion`, {
-        usuarioId: usuarioIdTemporal,
-        codigo: codigoReset,
-        nuevaPassword,
+      const { data, error } = await supabase.auth.signUp({
+        email: correo(),
+        password,
+        options: { data: { nombre: nombre.trim(), telefono: telefonoLimpio } },
       });
-      Alert.alert('Éxito', 'Contraseña actualizada. Ya puedes iniciar sesión.');
-      setMostrarRecuperar(false);
-      setPasoRecuperar(0);
+      if (error) throw error;
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        Alert.alert('Error', 'Ya hay una cuenta con ese correo. Inicia sesión o recupera tu contraseña.');
+        return;
+      }
+      if (!data.session) {
+        setCodigoVerificacion('');
+        setMostrarVerificacion(true);
+        Alert.alert('Código enviado', 'Te enviamos un código de 6 dígitos. Si no lo ves, revisa la carpeta de spam.');
+      }
     } catch (error) {
-      Alert.alert('Error', error.response?.data?.error || 'No se pudo cambiar la contraseña. Inténtalo de nuevo.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const realizarRegistro = async (endpoint, body) => {
-    setLoading(true);
-    try {
-      const response = await axios.post(`${API_URL}${endpoint}`, body);
-      setUsuarioIdTemporal(response.data.usuarioId);
-      setCodigoVerificacion('');
-      setMostrarVerificacion(true);
-      const msg = response.data.emailStatus === 'fallo_envio'
-        ? `No se pudo enviar el email. Código de prueba: ${response.data.codigoVerificacion}`
-        : response.data.codigoVerificacion
-          ? `Revisa tu correo. Código de prueba: ${response.data.codigoVerificacion}`
-          : 'Te enviamos un código de 6 dígitos. Si no lo ves, revisa la carpeta de spam.';
-      Alert.alert('Código enviado', msg);
-    } catch (error) {
-      Alert.alert('Error', error.response?.data?.error || 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.');
+      Alert.alert('Error', mensajeAuth(error, 'No se pudo crear la cuenta. Inténtalo de nuevo.'));
     } finally {
       setLoading(false);
     }
@@ -228,16 +179,54 @@ export default function LoginScreen() {
     }
     setLoading(true);
     try {
-      const res = await axios.post(`${API_URL}/usuarios/verificar`, {
-        usuarioId: usuarioIdTemporal,
-        codigo: codigoVerificacion,
-      });
-      await AsyncStorage.setItem('token', res.data.token);
-      await AsyncStorage.setItem('usuario', JSON.stringify(res.data.usuario));
-      await savePushToken(res.data.usuario.id, res.data.token);
-      Alert.alert('Éxito', 'Cuenta verificada');
+      const { error } = await supabase.auth.verifyOtp({ email: correo(), token: codigoVerificacion, type: 'email' });
+      if (error) throw error;
     } catch (error) {
-      Alert.alert('Error', error.response?.data?.error || 'El código no es correcto.');
+      Alert.alert('Error', mensajeAuth(error, 'El código no es correcto.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Supabase no revela si el correo existe: siempre se avanza al paso del código.
+  const solicitarRecuperacion = async () => {
+    if (!email) {
+      Alert.alert('Error', 'Ingresa tu correo.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(correo());
+      if (error) throw error;
+      setCodigoReset('');
+      setPasoRecuperar(1);
+      Alert.alert('Revisa tu correo', 'Si hay una cuenta con ese correo, te enviamos un código de 6 dígitos.');
+    } catch (error) {
+      Alert.alert('Error', mensajeAuth(error, 'No se pudo enviar el código. Inténtalo de nuevo.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // El código abre una sesión temporal con la que se guarda la contraseña nueva; luego se entra a la app.
+  const confirmarRecuperacion = async () => {
+    if (codigoReset.length !== 6) {
+      Alert.alert('Error', 'Ingresa el código de 6 dígitos.');
+      return;
+    }
+    if (!PASSWORD_REGEX.test(nuevaPassword)) {
+      Alert.alert('Error', MENSAJE_PASSWORD);
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error: errorCodigo } = await supabase.auth.verifyOtp({ email: correo(), token: codigoReset, type: 'recovery' });
+      if (errorCodigo) throw errorCodigo;
+      const { error } = await supabase.auth.updateUser({ password: nuevaPassword });
+      if (error) throw error;
+      Alert.alert('Contraseña actualizada', 'Ya puedes usar tu contraseña nueva.');
+    } catch (error) {
+      Alert.alert('Error', mensajeAuth(error, 'No se pudo cambiar la contraseña. Inténtalo de nuevo.'));
     } finally {
       setLoading(false);
     }

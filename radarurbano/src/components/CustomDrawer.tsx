@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Updates from 'expo-updates';
 import { ChevronRight, Info, LogOut, Map, Moon, Settings, Star, User, LucideIcon } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { cerrarSesion as salir } from '../services/sesion';
 import { Txt } from './ui/Txt';
 import { Avatar } from './ui/primitives';
 import { useTheme } from '../theme/ThemeContext';
@@ -51,7 +52,7 @@ export default function CustomDrawer(props: any) {
     props.navigation.navigate(ruta);
   };
 
-  // Al borrar el token, App detecta la sesión cerrada y muestra el inicio de sesión.
+  // Al cerrar la sesión de Supabase, App muestra el inicio de sesión.
   const cerrarSesion = () => {
     Alert.alert('Cerrar sesión', '¿Quieres salir de tu cuenta en este teléfono?', [
       { text: 'Cancelar', style: 'cancel' },
@@ -59,8 +60,7 @@ export default function CustomDrawer(props: any) {
         text: 'Cerrar sesión',
         style: 'destructive',
         onPress: async () => {
-          await AsyncStorage.removeItem('token');
-          await AsyncStorage.removeItem('usuario');
+          await salir();
         },
       },
     ]);

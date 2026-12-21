@@ -1,9 +1,8 @@
 // src/services/OfflineReportService.ts
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import { crearReporte } from './api';
 
 const OFFLINE_REPORTS_KEY = '@offline_reports';
-const API_URL = 'https://radarurbano-1.onrender.com/api';
 
 export interface OfflineReport {
   id: string;
@@ -49,7 +48,7 @@ class OfflineReportService {
     }
   }
   
-  async syncPendingReports(token: string): Promise<{ synced: number; failed: number }> {
+  async syncPendingReports(): Promise<{ synced: number; failed: number }> {
     const pendingReports = await this.getPendingReports();
     const pendingToSync = pendingReports.filter(r => r.status === 'pending');
     
@@ -67,14 +66,7 @@ class OfflineReportService {
       try {
         await this.updateReportStatus(report.id, 'syncing');
         
-        await axios.post(`${API_URL}/reportes`, {
-          tipo: report.tipo,
-          descripcion: report.descripcion,
-          lat: report.lat,
-          lng: report.lng
-        }, {
-          headers: { 'Authorization': `Bearer ${token}` }
-        });
+        await crearReporte({ tipo: report.tipo, lat: report.lat, lng: report.lng });
         
         await this.updateReportStatus(report.id, 'completed');
         synced++;

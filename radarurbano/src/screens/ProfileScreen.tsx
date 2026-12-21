@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, Alert, ScrollView, ActivityIndicator, Linking } from 'react-native';
+import { View, StyleSheet, Alert, ScrollView, ActivityIndicator, Linking, AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from 'axios';
+import * as api from '../services/api';
+import { cargarUsuario, cerrarSesion } from '../services/sesion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, Flame, LogOut, Pencil, Star } from 'lucide-react-native';
 import { Txt } from '../components/ui/Txt';
@@ -11,8 +12,6 @@ import { Sheet } from '../components/ui/Sheet';
 import { useTheme } from '../theme/ThemeContext';
 import { getTipo } from '../theme/tipos';
 import { estadoColors, premiumColor, radius } from '../theme/tokens';
-
-const API_URL = 'https://radarurbano-1.onrender.com/api';
 
 const NIVELES = [
   { min: 0, nombre: 'Nuevo' },
@@ -54,29 +53,22 @@ export default function ProfileScreen({ navigation }: any) {
   const [editDescripcion, setEditDescripcion] = useState('');
   const [pagando, setPagando] = useState(false);
 
+  // También al volver a la app (por ejemplo, después de pagar Premium en Flow).
   useEffect(() => {
     cargarDatosUsuario();
+    const sub = AppState.addEventListener('change', estado => {
+      if (estado === 'active') cargarDatosUsuario();
+    });
+    return () => sub.remove();
   }, []);
 
   const cargarDatosUsuario = async () => {
     try {
+      await cargarUsuario();
       const usuarioStr = await AsyncStorage.getItem('usuario');
-      const token = await AsyncStorage.getItem('token');
+      if (usuarioStr) setUser(JSON.parse(usuarioStr));
 
-      if (!usuarioStr || !token) {
-        navigation.replace('Login');
-        return;
-      }
-
-      const usuario = JSON.parse(usuarioStr);
-      setUser(usuario);
-
-      // Cargar reportes
-      const response = await axios.get(`${API_URL}/reportes/filtros?creadoPor=${usuario.id}&limit=1000`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      const reportes = response.data.reportes || [];
+      const reportes = await api.misReportes();
       setMisReportes(reportes);
 
       // Calcular estadísticas básicas
@@ -109,13 +101,9 @@ export default function ProfileScreen({ navigation }: any) {
       setConfirmacionesDadas(confDadas ? Number(confDadas) : 0);
 
       // Límite de reportes y vigencia de Premium
-      const limiteRes = await axios.get(`${API_URL}/usuarios/limite-reportes`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      setLimite(limiteRes.data);
-      if (limiteRes.data.premiumHasta) {
-        setPremiumHasta(limiteRes.data.premiumHasta);
-      }
+      const limiteDatos = await api.limiteReportes();
+      setLimite(limiteDatos);
+      setPremiumHasta(limiteDatos.premiumHasta || null);
     } catch (error) {
       console.error('Error cargando perfil:', error);
       Alert.alert('No se pudo cargar tu perfil', 'Revisa tu conexión e inténtalo de nuevo.');
@@ -127,13 +115,9 @@ export default function ProfileScreen({ navigation }: any) {
   const editarReporte = async () => {
     if (!editReporteId) return;
     try {
-      const token = await AsyncStorage.getItem('token');
-      const body: any = {};
-      if (editDescripcion.trim()) body.descripcion = editDescripcion.trim();
-      if (Object.keys(body).length === 0) { setEditModalVisible(false); return; }
-      await axios.put(`${API_URL}/reportes/${editReporteId}`, body, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const descripcion = editDescripcion.trim();
+      if (!descripcion) { setEditModalVisible(false); return; }
+      await api.editarReporte(editReporteId, { descripcion });
       setMisReportes(prev => prev.map(r => r._id === editReporteId ? { ...r, descripcion: editDescripcion.trim() || r.descripcion } : r));
       setEditModalVisible(false);
       Alert.alert('Reporte actualizado', 'Guardamos la nueva descripción.');
@@ -145,19 +129,16 @@ export default function ProfileScreen({ navigation }: any) {
   const iniciarPago = async () => {
     setPagando(true);
     try {
-      const token = await AsyncStorage.getItem('token');
-      const res = await axios.post(`${API_URL}/usuarios/checkout-premium`, {}, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (res.data.url) Linking.openURL(res.data.url);
+      const { url } = await api.iniciarPagoPremium();
+      if (url) Linking.openURL(url);
     } catch (e) {
-      Alert.alert('No se pudo iniciar el pago', 'Inténtalo de nuevo en unos minutos.');
+      Alert.alert('No se pudo iniciar el pago', api.mensajeDeError(e, 'Inténtalo de nuevo en unos minutos.'));
     } finally {
       setPagando(false);
     }
   };
 
-  // Al borrar el token, App detecta la sesión cerrada y muestra el inicio de sesión.
+  // Al cerrar la sesión de Supabase, App muestra el inicio de sesión.
   const handleLogout = async () => {
     Alert.alert(
       'Cerrar sesión',
@@ -168,8 +149,7 @@ export default function ProfileScreen({ navigation }: any) {
           text: 'Cerrar sesión',
           style: 'destructive',
           onPress: async () => {
-            await AsyncStorage.removeItem('token');
-            await AsyncStorage.removeItem('usuario');
+            await cerrarSesion();
           }
         }
       ]

@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Análisis · Panel de Radar Urbano</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='7' width='18' height='18' rx='3' transform='rotate(45 16 16)' fill='%23F2B200' stroke='%231B1500' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Overpass+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header class="barra">
+    <a class="marca" href="index.html">
+      <span class="marca-senal" aria-hidden="true"></span>
+      <span>Radar Urbano<small>Panel interno</small></span>
+    </a>
+    <nav class="nav" aria-label="Secciones del panel">
+      <a href="index.html" aria-current="page">Análisis</a>
+      <a href="admin.html">API keys y Premium</a>
+    </nav>
+    <div class="usuario" id="usuario" hidden>
+      <span class="usuario-nombre" id="usuario-nombre"></span>
+      <button type="button" class="boton boton-chico" id="boton-salir">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <div id="puerta" class="puerta"><p class="apoyo">Cargando…</p></div>
+
+  <main id="contenido" class="pagina" hidden tabindex="-1">
+    <div class="encabezado">
+      <h1>Análisis de alertas</h1>
+      <p class="apoyo" id="alcance" aria-live="polite"></p>
+    </div>
+
+    <form id="filtros" class="tarjeta filtros" novalidate aria-label="Filtros">
+      <div class="campo">
+        <label for="desde">Desde</label>
+        <input type="date" id="desde" name="desde">
+      </div>
+      <div class="campo">
+        <label for="hasta">Hasta</label>
+        <input type="date" id="hasta" name="hasta">
+      </div>
+      <div class="campo campo-ancho">
+        <label for="categoria">Categoría</label>
+        <select id="categoria" name="categoria">
+          <option value="">Todas las categorías</option>
+        </select>
+      </div>
+      <div class="filtros-acciones">
+        <button class="boton boton-primario" type="submit">Aplicar filtros</button>
+        <button class="boton" type="button" id="limpiar">Limpiar</button>
+        <button class="boton" type="button" id="exportar">Exportar CSV</button>
+      </div>
+      <p class="error-form" id="filtros-error" role="alert"></p>
+    </form>
+
+    <div class="datos" id="datos">
+      <dl class="cifras" id="resumen" aria-label="Resumen"></dl>
+
+      <div class="graficos">
+        <section class="tarjeta tarjeta-grafico ancho" aria-labelledby="t-dias">
+          <header>
+            <h2 id="t-dias">Evolución diaria</h2>
+            <ul class="leyenda" id="leyenda-dias"></ul>
+          </header>
+          <div class="grafico"><canvas id="g-dias" role="img" aria-label="Gráfico de líneas con las alertas creadas cada día: total, confirmadas y marcadas falsas. Los valores están en la tabla de abajo."></canvas></div>
+          <p class="vacio" hidden>No hay alertas con estos filtros.</p>
+          <details class="ver-datos"><summary>Ver como tabla</summary><div class="tabla-scroll" id="d-dias"></div></details>
+        </section>
+
+        <section class="tarjeta tarjeta-grafico" aria-labelledby="t-cat">
+          <header><h2 id="t-cat">Por categoría</h2></header>
+          <div class="grafico"><canvas id="g-cat" role="img" aria-label="Gráfico de barras con las alertas por categoría. Los valores están en la tabla de abajo."></canvas></div>
+          <p class="vacio" hidden>No hay alertas con estos filtros.</p>
+          <details class="ver-datos"><summary>Ver como tabla</summary><div class="tabla-scroll" id="d-cat"></div></details>
+        </section>
+
+        <section class="tarjeta tarjeta-grafico" aria-labelledby="t-tasa">
+          <header>
+            <h2 id="t-tasa">Tasa de confirmación</h2>
+            <p class="apoyo">Estado actual de las alertas del período.</p>
+          </header>
+          <div class="tasa" id="tasa">
+            <div class="grafico"><canvas id="g-tasa" role="img" aria-label="Gráfico de anillo con la proporción de alertas confirmadas, marcadas falsas y sin confirmar. Los valores están al lado."></canvas></div>
+            <div id="tasa-detalle"></div>
+          </div>
+          <p class="vacio" hidden>No hay alertas con estos filtros.</p>
+        </section>
+
+        <section class="tarjeta tarjeta-grafico ancho" aria-labelledby="t-hora">
+          <header>
+            <h2 id="t-hora">Por hora del día</h2>
+            <p class="apoyo">Hora de Chile en que se creó cada alerta.</p>
+          </header>
+          <div class="grafico"><canvas id="g-hora" role="img" aria-label="Gráfico de barras con las alertas por hora del día, de 0 a 23. Los valores están en la tabla de abajo."></canvas></div>
+          <p class="vacio" hidden>No hay alertas con estos filtros.</p>
+          <details class="ver-datos"><summary>Ver como tabla</summary><div class="tabla-scroll" id="d-hora"></div></details>
+        </section>
+
+        <section class="tarjeta tarjeta-grafico" aria-labelledby="t-top">
+          <header>
+            <h2 id="t-top">Usuarios con más alertas</h2>
+            <p class="apoyo">Las 20 personas que más alertas crearon en el período.</p>
+          </header>
+          <div class="grafico" id="contenedor-top"><canvas id="g-top" role="img" aria-label="Gráfico de barras horizontales con los usuarios que más alertas crearon. Los valores están en la tabla de abajo."></canvas></div>
+          <p class="vacio" hidden>No hay alertas con estos filtros.</p>
+          <details class="ver-datos"><summary>Ver como tabla</summary><div class="tabla-scroll" id="d-top"></div></details>
+        </section>
+
+        <section class="tarjeta tarjeta-grafico" aria-labelledby="t-region">
+          <header>
+            <h2 id="t-region">Centro aproximado por categoría</h2>
+            <p class="apoyo">Promedio de las coordenadas de las alertas de cada categoría. Sirve como referencia general: si las alertas están repartidas en varias ciudades, el punto puede quedar lejos de todas.</p>
+          </header>
+          <div class="tabla-contenedor" id="tabla-region"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="panel.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const { rpc, esc, num, dia, hoyChile, aviso, CATEGORIAS } = Panel;
+    const C = {
+      texto: '#EEF2F6', muted: '#9AA8B6', faint: '#6B7C8D', linea: '#2A3949',
+      surface: '#15202B', raised: '#1D2A37', ok: '#1FA971', falso: '#E5484D',
+    };
+    const CONSULTAS = ['resumen', 'reportes-por-dia', 'por-categoria', 'por-region', 'por-horario', 'top-usuarios'];
+    const graficos = {};
+    let serieDias = [];      // reportes-por-dia con los días sin alertas en 0
+    let filtrosAplicados = {};
+
+    const form = document.getElementById('filtros');
+    const errorFiltros = document.getElementById('filtros-error');
+    const nombreCat = (id) => CATEGORIAS[id]?.nombre || String(id ?? 'Sin categoría');
+    const colorCat = (id) => CATEGORIAS[id]?.color || C.muted;
+    const porcentaje = (n, total) => (total ? Math.round((n / total) * 100) : 0) + '%';
+
+    // Categorías del filtro, desde la lista común.
+    form.categoria.insertAdjacentHTML('beforeend', Object.entries(CATEGORIAS)
+      .map(([id, c]) => `<option value="${id}">${esc(c.nombre)}</option>`).join(''));
+
+    // ------------------------------------------------------------ Chart.js
+    function configurarChart() {
+      if (!window.Chart) return;
+      Chart.defaults.font.family = 'Overpass, system-ui, sans-serif';
+      Chart.defaults.font.size = 12;
+      Chart.defaults.color = C.muted;
+      Chart.defaults.borderColor = C.linea;
+      Chart.defaults.maintainAspectRatio = false;
+      Chart.defaults.plugins.legend.display = false;
+      Object.assign(Chart.defaults.plugins.tooltip, {
+        backgroundColor: C.raised, borderColor: C.linea, borderWidth: 1,
+        titleColor: C.texto, bodyColor: C.texto, padding: 10, cornerRadius: 10, boxPadding: 4,
+      });
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) Chart.defaults.animation = false;
+    }
+
+    const ejeValor = () => ({
+      beginAtZero: true, border: { display: false }, grid: { color: C.linea },
+      ticks: { precision: 0, callback: (v) => num(v) },
+    });
+    const ejeCategoria = (extra) => ({ grid: { display: false }, border: { color: C.linea }, ...extra });
+    const etiquetaAlertas = (c) => ` ${num(c.raw)} ${c.raw === 1 ? 'alerta' : 'alertas'}`;
+
+    // Línea vertical que sigue al cursor en el gráfico diario.
+    const guia = {
+      id: 'guia',
+      beforeDatasetsDraw(chart) {
+        const activos = chart.tooltip?.getActiveElements() || [];
+        if (!activos.length) return;
+        const { ctx, chartArea } = chart;
+        const x = activos[0].element.x;
+        ctx.save();
+        ctx.strokeStyle = C.faint;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, chartArea.top);
+        ctx.lineTo(x, chartArea.bottom);
+        ctx.stroke();
+        ctx.restore();
+      },
+    };
+
+    // Dibuja (o vacía) el gráfico de una tarjeta.
+    function grafico(id, config, vacio) {
+      const canvas = document.getElementById(id);
+      const tarjeta = canvas.closest('section');
+      graficos[id]?.destroy();
+      delete graficos[id];
+      const contenedor = tarjeta.querySelector('.tasa') || canvas.parentElement;
+      contenedor.hidden = vacio;
+      canvas.parentElement.hidden = vacio || !window.Chart;
+      tarjeta.querySelector('.vacio').hidden = !vacio;
+      tarjeta.querySelector('.leyenda')?.toggleAttribute('hidden', vacio);
+      if (!vacio && window.Chart) graficos[id] = new Chart(canvas, config);
+    }
+
+    // Tabla equivalente a un gráfico (primera columna = encabezado de fila).
+    function tablaDatos(id, columnas, filas) {
+      const el = document.getElementById(id);
+      if (!filas.length) { el.innerHTML = '<p class="apoyo">Sin datos.</p>'; return; }
+      el.innerHTML = `<table class="tabla">
+        <thead><tr>${columnas.map((c, i) => `<th scope="col"${i ? ' class="num"' : ''}>${esc(c)}</th>`).join('')}</tr></thead>
+        <tbody>${filas.map((f) => `<tr>${f.map((v, i) => (i
+          ? `<td class="num">${esc(v)}</td>`
+          : `<th scope="row">${esc(v)}</th>`)).join('')}</tr>`).join('')}</tbody>
+      </table>`;
+    }
+
+    function leyenda(el, items) {
+      el.innerHTML = items.map((it) => `<li>
+        <svg width="20" height="8" aria-hidden="true"><line x1="0" y1="4" x2="20" y2="4" stroke="${it.color}" stroke-width="2"${it.guiones ? ' stroke-dasharray="5 3"' : ''}/></svg>
+        ${esc(it.nombre)}</li>`).join('');
+    }
+
+    // ------------------------------------------------------------ datos
+    function leerFiltros() {
+      return {
+        desde: form.desde.value || null,
+        hasta: form.hasta.value || null,
+        categoria: form.categoria.value || null,
+      };
+    }
+
+    function describir(f) {
+      const cat = f.categoria ? nombreCat(f.categoria) : 'Todas las categorías';
+      let rango = 'todo el historial';
+      if (f.desde && f.hasta) rango = `del ${dia(f.desde)} al ${dia(f.hasta)}`;
+      else if (f.desde) rango = `desde el ${dia(f.desde)}`;
+      else if (f.hasta) rango = `hasta el ${dia(f.hasta)}`;
+      return `${cat}, ${rango}. Fechas en hora de Chile.`;
+    }
+
+    async function cargar() {
+      const f = leerFiltros();
+      if (f.desde && f.hasta && f.desde > f.hasta) {
+        errorFiltros.textContent = 'La fecha "Desde" es posterior a "Hasta". Corrige el rango y vuelve a aplicar los filtros.';
+        form.desde.focus();
+        return;
+      }
+      errorFiltros.textContent = '';
+      const datos = document.getElementById('datos');
+      const botones = form.querySelectorAll('button');
+      datos.classList.add('actualizando');
+      datos.setAttribute('aria-busy', 'true');
+      botones.forEach((b) => { b.disabled = true; });
+      try {
+        const [resumen, dias, cat, region, hora, top] = await Promise.all(CONSULTAS.map((consulta) => rpc('estadisticas_admin', {
+          p_consulta: consulta, p_desde: f.desde, p_hasta: f.hasta, p_categoria: f.categoria,
+        })));
+        filtrosAplicados = f;
+        document.getElementById('alcance').textContent = describir(f);
+        pintarResumen(resumen || {});
+        pintarDias(dias || [], f);
+        pintarCategorias(cat || []);
+        pintarTasa(resumen || {});
+        pintarHoras(hora || []);
+        pintarTop(top || []);
+        pintarRegion(region || []);
+      } catch (e) {
+        aviso(`No pudimos cargar las estadísticas. ${e.message}`, 'error');
+      } finally {
+        datos.classList.remove('actualizando');
+        datos.removeAttribute('aria-busy');
+        botones.forEach((b) => { b.disabled = false; });
+      }
+    }
+
+    function pintarResumen(r) {
+      const total = r.total || 0;
+      const sub = (n) => (total ? `${porcentaje(n, total)} del total` : 'Sin alertas');
+      const cifras = [
+        ['Alertas', total, 'En el período filtrado', ''],
+        ['Confirmadas', r.confirmados, sub(r.confirmados), 'ok'],
+        ['Marcadas falsas', r.falsos, sub(r.falsos), 'falso'],
+        ['Sin confirmar', r.pendientes, sub(r.pendientes), 'pendiente'],
+        ['Creadas hoy', r.hoy, 'Desde medianoche, hora de Chile', ''],
+      ];
+      document.getElementById('resumen').innerHTML = cifras.map(([etiqueta, valor, detalle, tono]) => `
+        <div class="cifra"${tono ? ` data-tono="${tono}"` : ''}>
+          <dt>${etiqueta}</dt>
+          <dd><span class="cifra-valor">${num(valor)}</span><span class="cifra-sub">${detalle}</span></dd>
+        </div>`).join('');
+    }
+
+    // La API omite los días sin alertas; se completan con 0 para no falsear la línea.
+    function completarDias(dias, f) {
+      if (!dias.length) return [];
+      const unDia = 86400000;
+      const aFecha = (s) => Date.parse(s + 'T00:00:00Z');
+      const primero = dias[0]._id;
+      const ultimo = dias[dias.length - 1]._id;
+      let inicio = f.desde && f.desde < primero ? f.desde : primero;
+      let fin = f.hasta && f.hasta > ultimo ? (f.hasta < hoyChile() ? f.hasta : hoyChile()) : ultimo;
+      if (fin < ultimo) fin = ultimo;
+      if ((aFecha(fin) - aFecha(inicio)) / unDia > 1500) { inicio = primero; fin = ultimo; }
+      const porDia = new Map(dias.map((d) => [d._id, d]));
+      const serie = [];
+      for (let t = aFecha(inicio); t <= aFecha(fin); t += unDia) {
+        const id = new Date(t).toISOString().slice(0, 10);
+        const d = porDia.get(id) || {};
+        serie.push({ _id: id, total: d.total || 0, confirmados: d.confirmados || 0, falsos: d.falsos || 0 });
+      }
+      return serie;
+    }
+
+    function pintarDias(dias, f) {
+      serieDias = completarDias(dias, f);
+      const s = serieDias;
+      const linea = (label, clave, color, guiones) => ({
+        label, data: s.map((d) => d[clave]), borderColor: color, backgroundColor: color,
+        borderWidth: 2, borderDash: guiones ? [5, 4] : [], cubicInterpolationMode: 'monotone',
+        pointRadius: s.length === 1 ? 4 : 0, pointHoverRadius: 4, pointHitRadius: 12,
+      });
+      const series = [
+        { nombre: 'Total', clave: 'total', color: C.texto },
+        { nombre: 'Confirmadas', clave: 'confirmados', color: C.ok },
+        { nombre: 'Marcadas falsas', clave: 'falsos', color: C.falso, guiones: true },
+      ];
+      leyenda(document.getElementById('leyenda-dias'), series);
+      grafico('g-dias', {
+        type: 'line',
+        data: { labels: s.map((d) => dia(d._id, 'corto')), datasets: series.map((x) => linea(x.nombre, x.clave, x.color, x.guiones)) },
+        plugins: [guia],
+        options: {
+          interaction: { mode: 'index', intersect: false },
+          scales: { x: ejeCategoria({ ticks: { maxRotation: 0, autoSkipPadding: 16 } }), y: ejeValor() },
+          plugins: { tooltip: { callbacks: { title: (items) => dia(s[items[0].dataIndex]._id) } } },
+        },
+      }, !s.length);
+      tablaDatos('d-dias', ['Fecha', 'Total', 'Confirmadas', 'Marcadas falsas'],
+        s.map((d) => [dia(d._id), num(d.total), num(d.confirmados), num(d.falsos)]));
+    }
+
+    function pintarCategorias(cat) {
+      grafico('g-cat', {
+        type: 'bar',
+        data: {
+          labels: cat.map((r) => nombreCat(r._id)),
+          datasets: [{ label: 'Alertas', data: cat.map((r) => r.total), backgroundColor: cat.map((r) => colorCat(r._id)), borderRadius: 4, maxBarThickness: 26 }],
+        },
+        options: { indexAxis: 'y', scales: { x: ejeValor(), y: ejeCategoria() }, plugins: { tooltip: { callbacks: { label: etiquetaAlertas } } } },
+      }, !cat.length);
+      const total = cat.reduce((a, r) => a + (r.total || 0), 0);
+      tablaDatos('d-cat', ['Categoría', 'Alertas', '% del total'],
+        cat.map((r) => [nombreCat(r._id), num(r.total), porcentaje(r.total, total)]));
+    }
+
+    function pintarTasa(r) {
+      const total = r.total || 0;
+      const partes = [
+        { nombre: 'Confirmadas', valor: r.confirmados || 0, color: C.ok },
+        { nombre: 'Marcadas falsas', valor: r.falsos || 0, color: C.falso },
+        { nombre: 'Sin confirmar', valor: r.pendientes || 0, color: C.faint },
+      ];
+      grafico('g-tasa', {
+        type: 'doughnut',
+        data: {
+          labels: partes.map((p) => p.nombre),
+          datasets: [{ data: partes.map((p) => p.valor), backgroundColor: partes.map((p) => p.color), borderColor: C.surface, borderWidth: 2, hoverOffset: 4 }],
+        },
+        options: {
+          cutout: '68%',
+          plugins: { tooltip: { callbacks: { label: (c) => ` ${c.label}: ${num(c.raw)} (${porcentaje(c.raw, total)})` } } },
+        },
+      }, !total);
+      document.getElementById('tasa-detalle').innerHTML = `
+        <p class="tasa-cifra"><strong>${porcentaje(r.confirmados || 0, total)}</strong> de las alertas quedaron confirmadas</p>
+        <ul class="tasa-lista">${partes.map((p) => `<li>
+          <span class="muestra" style="background:${p.color}" aria-hidden="true"></span>
+          <span>${p.nombre}</span>
+          <span class="valor">${num(p.valor)}<span class="pct">${porcentaje(p.valor, total)}</span></span>
+        </li>`).join('')}</ul>`;
+    }
+
+    function pintarHoras(hora) {
+      const porHora = new Map(hora.map((h) => [Number(h._id), h.total]));
+      const horas = Array.from({ length: 24 }, (_, h) => ({ h, total: porHora.get(h) || 0 }));
+      grafico('g-hora', {
+        type: 'bar',
+        data: {
+          labels: horas.map((x) => String(x.h)),
+          datasets: [{ label: 'Alertas', data: horas.map((x) => x.total), backgroundColor: C.muted, borderRadius: 4, maxBarThickness: 28 }],
+        },
+        options: {
+          scales: { x: ejeCategoria({ title: { display: true, text: 'Hora', color: C.muted } }), y: ejeValor() },
+          plugins: { tooltip: { callbacks: { label: etiquetaAlertas, title: (items) => `${items[0].label}:00 a ${items[0].label}:59` } } },
+        },
+      }, !hora.length);
+      tablaDatos('d-hora', ['Hora', 'Alertas'],
+        hora.length ? horas.map((x) => [`${x.h}:00 a ${x.h}:59`, num(x.total)]) : []);
+    }
+
+    function pintarTop(top) {
+      const corto = (s) => (s.length > 22 ? s.slice(0, 21) + '…' : s);
+      const nombres = top.map((t) => String(t._id || 'Anónimo'));
+      document.getElementById('contenedor-top').style.height = `${Math.max(160, top.length * 26 + 40)}px`;
+      grafico('g-top', {
+        type: 'bar',
+        data: {
+          labels: nombres,
+          datasets: [{ label: 'Alertas', data: top.map((t) => t.total), backgroundColor: C.muted, borderRadius: 4, maxBarThickness: 18 }],
+        },
+        options: {
+          indexAxis: 'y',
+          scales: { x: ejeValor(), y: ejeCategoria({ ticks: { autoSkip: false, callback(v) { return corto(this.getLabelForValue(v)); } } }) },
+          plugins: { tooltip: { callbacks: { label: etiquetaAlertas } } },
+        },
+      }, !top.length);
+      tablaDatos('d-top', ['Usuario', 'Alertas'], top.map((t, i) => [nombres[i], num(t.total)]));
+    }
+
+    function pintarRegion(region) {
+      const el = document.getElementById('tabla-region');
+      if (!region.length) { el.innerHTML = '<p class="vacio">No hay alertas con estos filtros.</p>'; return; }
+      el.innerHTML = `<table class="tabla">
+        <thead><tr>
+          <th scope="col">Categoría</th><th scope="col" class="num">Alertas</th>
+          <th scope="col" class="num">Latitud</th><th scope="col" class="num">Longitud</th>
+          <th scope="col"><span class="oculto">Mapa</span></th>
+        </tr></thead>
+        <tbody>${region.map((r) => {
+          const lat = Number(r.lat);
+          const lng = Number(r.lng);
+          const hay = r.lat != null && r.lng != null && Number.isFinite(lat) && Number.isFinite(lng);
+          const mapa = hay
+            ? `<a href="https://www.google.com/maps/search/?api=1&amp;query=${lat.toFixed(5)},${lng.toFixed(5)}" target="_blank" rel="noopener noreferrer">Ver en Google Maps<span class="oculto">: ${esc(nombreCat(r._id))} (se abre en otra pestaña)</span></a>`
+            : '—';
+          return `<tr>
+            <th scope="row"><span class="cat"><span class="muestra" style="background:${colorCat(r._id)}" aria-hidden="true"></span>${esc(nombreCat(r._id))}</span></th>
+            <td class="num">${num(r.total)}</td>
+            <td class="num">${hay ? lat.toFixed(4) : '—'}</td>
+            <td class="num">${hay ? lng.toFixed(4) : '—'}</td>
+            <td>${mapa}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>`;
+    }
+
+    // ------------------------------------------------------------ CSV
+    function exportarCSV() {
+      if (!serieDias.length) {
+        aviso('No hay alertas para exportar con los filtros aplicados.', 'info');
+        return;
+      }
+      const filas = [['fecha', 'total', 'confirmados', 'falsos'],
+        ...serieDias.map((d) => [d._id, d.total, d.confirmados, d.falsos])];
+      const csv = '\uFEFF' + filas.map((f) => f.join(',')).join('\r\n') + '\r\n';
+      const f = filtrosAplicados;
+      const partes = ['radar-urbano', 'alertas-por-dia', f.categoria, f.desde && `desde-${f.desde}`, f.hasta && `hasta-${f.hasta}`];
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = partes.filter(Boolean).join('_') + '.csv';
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }
+
+    // ------------------------------------------------------------ eventos
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); cargar(); });
+    document.getElementById('limpiar').addEventListener('click', () => { form.reset(); cargar(); });
+    document.getElementById('exportar').addEventListener('click', exportarCSV);
+    form.hasta.max = hoyChile();
+
+    Panel.iniciar({
+      async alEntrar() {
+        if (!window.Chart) aviso('No se pudo cargar Chart.js, así que verás solo las cifras y las tablas. Revisa tu conexión y recarga la página.', 'error');
+        configurarChart();
+        if (document.fonts?.ready) await document.fonts.ready;
+        await cargar();
+      },
+    });
+  })();
+  </script>
+</body>
+</html>

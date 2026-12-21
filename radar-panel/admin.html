@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>API keys y Premium · Panel de Radar Urbano</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='7' y='7' width='18' height='18' rx='3' transform='rotate(45 16 16)' fill='%23F2B200' stroke='%231B1500' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&family=Overpass+Mono:wght@400;600&display=swap">
+  <link rel="stylesheet" href="panel.css">
+</head>
+<body>
+  <a class="saltar" href="#contenido">Saltar al contenido</a>
+  <header class="barra">
+    <a class="marca" href="index.html">
+      <span class="marca-senal" aria-hidden="true"></span>
+      <span>Radar Urbano<small>Panel interno</small></span>
+    </a>
+    <nav class="nav" aria-label="Secciones del panel">
+      <a href="index.html">Análisis</a>
+      <a href="admin.html" aria-current="page">API keys y Premium</a>
+    </nav>
+    <div class="usuario" id="usuario" hidden>
+      <span class="usuario-nombre" id="usuario-nombre"></span>
+      <button type="button" class="boton boton-chico" id="boton-salir">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <div id="puerta" class="puerta"><p class="apoyo">Cargando…</p></div>
+
+  <main id="contenido" class="pagina" hidden tabindex="-1">
+    <div class="encabezado">
+      <h1>API keys y Premium</h1>
+      <p class="apoyo">Administra las claves de los clientes de la API de estadísticas y regala Premium a una cuenta.</p>
+    </div>
+
+    <div class="dos-columnas">
+      <section class="tarjeta" aria-labelledby="t-crear">
+        <h2 id="t-crear">Nueva API key</h2>
+        <p class="apoyo">Crea una clave para un cliente, como un municipio o una empresa. Cada consulta a la API suma 1 a su uso.</p>
+        <form id="form-crear" class="formulario" novalidate>
+          <div class="fila-campos">
+            <div class="campo campo-crece">
+              <label for="crear-nombre">Nombre del cliente</label>
+              <input id="crear-nombre" name="nombre" maxlength="120" autocomplete="off" placeholder="Ej.: Municipalidad de Viña del Mar" required>
+            </div>
+            <div class="campo">
+              <label for="crear-limite">Límite de consultas</label>
+              <input id="crear-limite" name="limite" type="number" inputmode="numeric" min="1" max="2147483647" step="1" value="10000" required>
+            </div>
+          </div>
+          <p class="error-form" id="crear-error" role="alert"></p>
+          <button class="boton boton-primario" type="submit">Crear API key</button>
+        </form>
+      </section>
+
+      <section class="tarjeta" aria-labelledby="t-premium">
+        <h2 id="t-premium">Regalar Premium</h2>
+        <p class="apoyo">Activa Premium sin pago, por ejemplo para pruebas o premios. Si la cuenta ya tiene Premium vigente, los días se suman a los que le quedan.</p>
+        <form id="form-premium" class="formulario" novalidate>
+          <div class="fila-campos">
+            <div class="campo campo-crece">
+              <label for="premium-email">Correo de la cuenta</label>
+              <input id="premium-email" name="email" type="email" autocomplete="off" spellcheck="false" required>
+            </div>
+            <div class="campo">
+              <label for="premium-dias">Días</label>
+              <input id="premium-dias" name="dias" type="number" inputmode="numeric" min="1" max="3650" step="1" value="30" required>
+            </div>
+          </div>
+          <p class="error-form" id="premium-error" role="alert"></p>
+          <p class="exito" id="premium-resultado" role="status"></p>
+          <button class="boton boton-primario" type="submit">Regalar Premium</button>
+        </form>
+      </section>
+    </div>
+
+    <section class="tarjeta revelar" id="clave-nueva" hidden aria-labelledby="clave-nueva-titulo">
+      <h2 id="clave-nueva-titulo" tabindex="-1">API key creada para <span id="clave-nueva-cliente"></span></h2>
+      <p>Cópiala y entrégasela al cliente ahora. <strong>No se puede volver a mostrar</strong>: por seguridad solo guardamos su comienzo. Si se pierde, elimínala y crea otra.</p>
+      <div class="clave-fila">
+        <label class="oculto" for="clave-nueva-valor">API key completa</label>
+        <input id="clave-nueva-valor" readonly spellcheck="false" autocomplete="off">
+        <button type="button" class="boton boton-primario" id="copiar-clave">Copiar</button>
+      </div>
+      <div class="acciones-fila">
+        <button type="button" class="boton" id="ocultar-clave">Ya la guardé</button>
+      </div>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="t-claves">
+      <div class="tarjeta-cabeza">
+        <h2 id="t-claves" tabindex="-1">API keys</h2>
+        <button type="button" class="boton boton-chico" id="recargar">Actualizar</button>
+      </div>
+      <div class="tabla-contenedor">
+        <table class="tabla tabla-apilable" id="tabla-claves">
+          <thead>
+            <tr>
+              <th scope="col">Cliente</th>
+              <th scope="col">Clave</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Uso</th>
+              <th scope="col">Creada</th>
+              <th scope="col"><span class="oculto">Acciones</span></th>
+            </tr>
+          </thead>
+          <tbody><tr><td colspan="6" class="tabla-vacia">Cargando…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="tarjeta ayuda" aria-labelledby="t-ayuda">
+      <h2 id="t-ayuda">Cómo usan la API tus clientes</h2>
+      <div class="ayuda-contenido" id="ayuda-contenido"></div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="panel.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const { rpc, esc, num, fecha, hoyChile, aviso, CATEGORIAS } = Panel;
+    const $ = (id) => document.getElementById(id);
+    const cuerpo = document.querySelector('#tabla-claves tbody');
+    let claves = [];
+    let claveVisible = false;
+
+    // ------------------------------------------------------------ listado
+    function filaClave(k) {
+      const limite = Number(k.limite_requests) || 0;
+      const usados = Number(k.requests_realizados) || 0;
+      const agotada = limite > 0 && usados >= limite;
+      const pct = limite ? Math.min(100, Math.round((usados / limite) * 100)) : 0;
+      const nombre = esc(k.nombre);
+      const id = esc(k.id);
+      return `<tr>
+        <td data-etiqueta="Cliente"><strong>${nombre}</strong></td>
+        <td data-etiqueta="Clave"><code>${esc(k.prefijo)}…</code></td>
+        <td data-etiqueta="Estado"><span class="insignia${k.activo ? ' insignia-ok' : ''}">${k.activo ? 'Activa' : 'Desactivada'}</span></td>
+        <td data-etiqueta="Uso">
+          <div class="uso${agotada ? ' uso-agotado' : ''}">
+            <span>${num(usados)} / ${num(limite)}</span>
+            <span class="uso-barra" aria-hidden="true"><span style="width:${pct}%"></span></span>
+            ${agotada ? '<span class="uso-alerta">Límite alcanzado</span>' : ''}
+          </div>
+        </td>
+        <td data-etiqueta="Creada">${esc(fecha(k.creado_en))}</td>
+        <td class="celda-acciones">
+          <div class="acciones">
+            <button type="button" class="boton boton-chico" data-accion="cambiar" data-id="${id}" aria-label="${k.activo ? 'Desactivar' : 'Activar'} la API key de ${nombre}">${k.activo ? 'Desactivar' : 'Activar'}</button>
+            <button type="button" class="boton boton-chico" data-accion="reiniciar" data-id="${id}" aria-label="Reiniciar el uso de la API key de ${nombre}">Reiniciar uso</button>
+            <button type="button" class="boton boton-chico boton-peligro" data-accion="eliminar" data-id="${id}" aria-label="Eliminar la API key de ${nombre}">Eliminar</button>
+          </div>
+        </td>
+      </tr>`;
+    }
+
+    async function cargarClaves(enfocar) {
+      try {
+        claves = (await rpc('admin_listar_api_keys')) || [];
+      } catch (e) {
+        cuerpo.innerHTML = `<tr><td colspan="6" class="tabla-vacia">No pudimos cargar las API keys. ${esc(e.message)}</td></tr>`;
+        return;
+      }
+      cuerpo.innerHTML = claves.length
+        ? claves.map(filaClave).join('')
+        : '<tr><td colspan="6" class="tabla-vacia">Aún no hay API keys. Crea la primera con el formulario "Nueva API key".</td></tr>';
+      // Devuelve el foco al mismo botón después de redibujar la tabla.
+      if (enfocar) (cuerpo.querySelector(enfocar) || $('t-claves')).focus();
+    }
+
+    cuerpo.addEventListener('click', async (ev) => {
+      const boton = ev.target.closest('button[data-accion]');
+      if (!boton) return;
+      const k = claves.find((c) => c.id === boton.dataset.id);
+      if (!k) return;
+      const accion = boton.dataset.accion;
+      if (accion === 'eliminar' && !confirm(`¿Eliminar la API key de "${k.nombre}"?\n\nEl cliente perderá el acceso de inmediato y esto no se puede deshacer.`)) return;
+
+      boton.disabled = true;
+      try {
+        if (accion === 'cambiar') {
+          await rpc('admin_cambiar_api_key', { p_id: k.id, p_activo: !k.activo });
+          aviso(k.activo ? `Desactivaste la API key de ${k.nombre}. Sus consultas serán rechazadas.` : `Activaste la API key de ${k.nombre}.`, 'ok');
+        } else if (accion === 'reiniciar') {
+          await rpc('admin_reiniciar_api_key', { p_id: k.id });
+          aviso(`Reiniciaste el uso de la API key de ${k.nombre}. Vuelve a tener ${num(k.limite_requests)} consultas.`, 'ok');
+        } else if (accion === 'eliminar') {
+          await rpc('admin_eliminar_api_key', { p_id: k.id });
+          aviso(`Eliminaste la API key de ${k.nombre}.`, 'ok');
+        }
+        const selector = accion === 'eliminar' ? null : `button[data-accion="${accion}"][data-id="${CSS.escape(k.id)}"]`;
+        await cargarClaves(selector || '#t-claves');
+      } catch (e) {
+        aviso(e.message, 'error');
+        boton.disabled = false;
+      }
+    });
+
+    $('recargar').addEventListener('click', () => cargarClaves());
+
+    // ------------------------------------------------------------ crear
+    const formCrear = $('form-crear');
+    formCrear.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const error = $('crear-error');
+      const nombre = formCrear.nombre.value.trim();
+      const limite = Number(formCrear.limite.value);
+      if (!nombre) {
+        error.textContent = 'Escribe el nombre del cliente.';
+        formCrear.nombre.focus();
+        return;
+      }
+      if (!Number.isInteger(limite) || limite < 1 || limite > 2147483647) {
+        error.textContent = 'El límite debe ser un número entero mayor que 0.';
+        formCrear.limite.focus();
+        return;
+      }
+      error.textContent = '';
+      const boton = formCrear.querySelector('button[type="submit"]');
+      boton.disabled = true;
+      try {
+        const r = await rpc('admin_crear_api_key', { p_nombre: nombre, p_limite: limite });
+        mostrarClave(r);
+        formCrear.reset();
+        await cargarClaves();
+      } catch (e) {
+        error.textContent = e.message;
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
+    // La clave completa llega solo en la respuesta de creación.
+    function mostrarClave(r) {
+      $('clave-nueva-cliente').textContent = r.nombre;
+      $('clave-nueva-valor').value = r.clave;
+      $('copiar-clave').textContent = 'Copiar';
+      $('clave-nueva').hidden = false;
+      claveVisible = true;
+      $('clave-nueva-titulo').focus();
+    }
+
+    function ocultarClave() {
+      $('clave-nueva-valor').value = '';
+      $('clave-nueva').hidden = true;
+      claveVisible = false;
+      $('t-claves').focus();
+    }
+
+    $('copiar-clave').addEventListener('click', async () => {
+      const campo = $('clave-nueva-valor');
+      let copiada = false;
+      try {
+        await navigator.clipboard.writeText(campo.value);
+        copiada = true;
+      } catch (_) {
+        campo.select();
+        try { copiada = document.execCommand('copy'); } catch (__) { copiada = false; }
+      }
+      if (copiada) {
+        $('copiar-clave').textContent = 'Copiada';
+        aviso('Copiaste la API key. Pégala en un lugar seguro antes de salir de esta página.', 'ok');
+      } else {
+        campo.select();
+        aviso('No pudimos copiarla automáticamente. La clave quedó seleccionada: cópiala con Ctrl+C (o Cmd+C).', 'error');
+      }
+    });
+
+    $('ocultar-clave').addEventListener('click', ocultarClave);
+
+    window.addEventListener('beforeunload', (ev) => {
+      if (!claveVisible) return;
+      ev.preventDefault();
+      ev.returnValue = '';
+    });
+
+    // ------------------------------------------------------------ premium
+    const formPremium = $('form-premium');
+    formPremium.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const error = $('premium-error');
+      const resultado = $('premium-resultado');
+      const email = formPremium.email.value.trim();
+      const dias = Number(formPremium.dias.value);
+      resultado.textContent = '';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        error.textContent = 'Escribe un correo válido, por ejemplo nombre@dominio.cl.';
+        formPremium.email.focus();
+        return;
+      }
+      if (!Number.isInteger(dias) || dias < 1 || dias > 3650) {
+        error.textContent = 'Los días deben ser un número entero entre 1 y 3.650.';
+        formPremium.dias.focus();
+        return;
+      }
+      error.textContent = '';
+      const boton = formPremium.querySelector('button[type="submit"]');
+      boton.disabled = true;
+      try {
+        const r = await rpc('admin_dar_premium', { p_email: email, p_dias: dias });
+        resultado.textContent = `Listo: ${email} tiene Premium hasta el ${fecha(r?.premiumHasta, true)}.`;
+        formPremium.email.value = '';
+      } catch (e) {
+        error.textContent = e.message;
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
+    // ------------------------------------------------------------ ayuda
+    function pintarAyuda() {
+      const base = esc(`${Panel.url}/functions/v1/estadisticas`);
+      const hoy = hoyChile();
+      const desde = hoy.slice(0, 8) + '01';
+      const consultas = [
+        ['resumen', 'Totales: alertas, confirmadas, falsas, sin confirmar y creadas hoy.'],
+        ['reportes-por-dia', 'Alertas por día, con confirmadas y falsas.'],
+        ['por-categoria', 'Alertas por categoría.'],
+        ['por-region', 'Alertas y punto promedio (lat, lng) de cada categoría.'],
+        ['por-horario', 'Alertas por hora del día, de 0 a 23, en hora de Chile.'],
+        ['top-usuarios', 'Las 20 personas con más alertas.'],
+      ];
+      $('ayuda-contenido').innerHTML = `
+        <p>Cada cliente envía su clave en el header <code>x-api-key</code> y recibe JSON. Cada consulta suma 1 al uso de la clave.</p>
+        <pre><code>curl -H "x-api-key: ru_xxx" ${base}/resumen</code></pre>
+        <h3>Consultas disponibles</h3>
+        <p>Se agregan al final de <code>${base}/</code></p>
+        <dl class="consultas">${consultas.map(([c, d]) => `<dt><code>${c}</code></dt><dd>${d}</dd>`).join('')}</dl>
+        <h3>Filtros opcionales</h3>
+        <ul>
+          <li><code>desde</code> y <code>hasta</code>: fechas AAAA-MM-DD en hora de Chile. Ambos días se incluyen.</li>
+          <li><code>categoria</code>: ${Object.keys(CATEGORIAS).map((c) => `<code>${c}</code>`).join(', ')}.</li>
+        </ul>
+        <pre><code>curl -H "x-api-key: ru_xxx" "${base}/reportes-por-dia?desde=${desde}&amp;hasta=${hoy}&amp;categoria=transito"</code></pre>
+        <h3>Si algo falla</h3>
+        <ul>
+          <li><strong>401</strong>: falta la clave en el header.</li>
+          <li><strong>403</strong>: la clave no existe o está desactivada.</li>
+          <li><strong>429</strong>: la clave llegó a su límite. Reinicia su uso o crea otra con más cupo.</li>
+        </ul>`;
+    }
+
+    Panel.iniciar({
+      alEntrar() {
+        pintarAyuda();
+        return cargarClaves();
+      },
+    });
+  })();
+  </script>
+</body>
+</html>

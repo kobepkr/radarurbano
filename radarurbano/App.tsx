@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import type { Session } from '@supabase/supabase-js';
 import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createDrawerNavigator } from '@react-navigation/drawer';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,6 +19,8 @@ import SettingsScreen from './src/screens/SettingsScreen';
 import CustomDrawer from './src/components/CustomDrawer';
 import { navigationRef } from './src/navigation/RootNavigation';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
+import { supabase } from './src/lib/supabase';
+import { borrarDatosDeSesion, cargarUsuario, registrarPushToken } from './src/services/sesion';
 
 const Drawer = createDrawerNavigator();
 
@@ -41,18 +44,35 @@ export default function App() {
 function Root() {
   const { dark, c, ready } = useTheme();
   const [isLoading, setIsLoading] = useState(true);
-  const [userToken, setUserToken] = useState<string | null>(null);
+  const [sesion, setSesion] = useState<Session | null>(null);
 
   useEffect(() => {
-    const checkToken = async () => {
-      const token = await AsyncStorage.getItem('token');
-      setUserToken(token);
+    let activo = true;
+
+    // Antes de mostrar el mapa se deja el perfil en caché, porque las pantallas lo leen al abrir.
+    const entrar = async (s: Session) => {
+      await cargarUsuario();
+      if (!activo) return;
+      setSesion(s);
       setIsLoading(false);
+      registrarPushToken();
     };
 
-    checkToken();
-
-    const interval = setInterval(checkToken, 500);
+    // INITIAL_SESSION llega al suscribirse; SIGNED_IN al iniciar sesión; null al cerrarla.
+    // Las llamadas a Supabase se difieren: hacerlas dentro del callback puede trabar el cliente.
+    const { data: auth } = supabase.auth.onAuthStateChange((evento, s) => {
+      if (!s) {
+        setSesion(null);
+        setIsLoading(false);
+        borrarDatosDeSesion();
+        return;
+      }
+      if (evento === 'INITIAL_SESSION' || evento === 'SIGNED_IN') {
+        setTimeout(() => entrar(s), 0);
+      } else {
+        setSesion(s);
+      }
+    });
 
     const sub = Notifications.addNotificationResponseReceivedListener(async (response) => {
       const data = response.notification.request.content.data;
@@ -63,7 +83,8 @@ function Root() {
     });
 
     return () => {
-      clearInterval(interval);
+      activo = false;
+      auth.subscription.unsubscribe();
       sub.remove();
     };
   }, []);
@@ -82,7 +103,7 @@ function Root() {
   return (
     <NavigationContainer ref={navigationRef} theme={navTheme}>
       <StatusBar style={dark ? 'light' : 'dark'} />
-      {userToken ? (
+      {sesion ? (
         <Drawer.Navigator
           drawerContent={(props) => <CustomDrawer {...props} />}
           screenOptions={{
